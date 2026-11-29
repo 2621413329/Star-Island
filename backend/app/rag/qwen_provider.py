@@ -1,5 +1,6 @@
 import re
 
+from loguru import logger
 from openai import APIError, APIConnectionError, APITimeoutError, AuthenticationError, RateLimitError
 
 from app.core.config import settings
@@ -36,8 +37,37 @@ class QwenLLMProvider(BaseLLMProvider):
         enable_thinking: bool = False,
         **kwargs,
     ) -> str:
-        extra_body = dict(kwargs.pop("extra_body", None) or {})
         chosen = model or settings.QWEN_CHAT_MODEL
+        answer = await self._complete(
+            prompt,
+            model=chosen,
+            enable_thinking=enable_thinking,
+            **dict(kwargs),
+        )
+        if answer or not enable_thinking:
+            return answer
+        # qwen3 开思考时，max_tokens 会先被思考用完，content 为空。
+        logger.warning(
+            "LLM thinking returned empty content model={} max_tokens={}, retrying without thinking",
+            chosen,
+            kwargs.get("max_tokens"),
+        )
+        return await self._complete(
+            prompt,
+            model=chosen,
+            enable_thinking=False,
+            **dict(kwargs),
+        )
+
+    async def _complete(
+        self,
+        prompt: str,
+        *,
+        model: str,
+        enable_thinking: bool,
+        **kwargs,
+    ) -> str:
+        extra_body = dict(kwargs.pop("extra_body", None) or {})
         if "11434" in settings.QWEN_BASE_URL:
             extra_body["think"] = enable_thinking
             kwargs.pop("response_format", None)
@@ -45,7 +75,7 @@ class QwenLLMProvider(BaseLLMProvider):
             extra_body["enable_thinking"] = enable_thinking
         try:
             response = await self.client.chat.completions.create(
-                model=chosen,
+                model=model,
                 messages=[{"role": "user", "content": prompt}],
                 extra_body=extra_body,
                 **kwargs,
