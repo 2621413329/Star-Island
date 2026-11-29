@@ -340,10 +340,12 @@ class MoodRepository {
   Future<MoodPeriodSummaryModel> fetchMoodPeriodSummary({
     required String period,
     String? categoryFilter,
+    int attempt = 1,
   }) =>
       _api.fetchMoodPeriodSummary(
         period: period,
         categoryFilter: categoryFilter,
+        attempt: attempt,
       );
   Future<PaginatedMomentsModel> fetchMoodPeriodMoments({
     required String period,

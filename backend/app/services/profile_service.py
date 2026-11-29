@@ -2013,6 +2013,7 @@ class ProfileService:
         *,
         period: str = "today",
         category_filter: str | None = None,
+        attempt: int = 1,
     ) -> dict:
         profile = await self.get_profile(user_id)
         companion_name = display_name_for_role(
@@ -2034,6 +2035,7 @@ class ProfileService:
             category_filter=category_filter,
             today=today,
             companion_name=companion_name,
+            attempt=attempt,
         )
 
     async def list_mood_period_moments(

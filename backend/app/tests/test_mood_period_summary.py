@@ -10,6 +10,7 @@ from app.services.mood_period_summary_service import (
     _content_block,
     _looks_complete_summary,
     _rule_summary,
+    _usable_summary,
 )
 
 
@@ -50,6 +51,16 @@ def test_incomplete_summary_detected():
     assert not _looks_complete_summary("今天你在学习和生活里都有变化，偶尔的失")
     assert not _looks_complete_summary("今天整体比较平稳")
     assert _looks_complete_summary("今天整体比较平稳。")
+
+
+def test_usable_summary_repairs_missing_period_and_keeps_last_sentence():
+    assert _usable_summary("今天整体比较平稳") == "今天整体比较平稳。"
+    assert (
+        _usable_summary("今天你把节奏稳住了。后面还有半句没写完")
+        == "今天你把节奏稳住了。"
+    )
+    assert _usable_summary("太短") is None
+    assert _usable_summary("今天你在学习和生活里都有变化，偶尔的失") is None
 
 
 def test_rule_summary_with_data():
@@ -186,3 +197,58 @@ async def test_build_summary_with_note_keeps_content():
     )
     assert "完成了期末复习计划" in result["summary"]
     assert "还没有心情记录" not in result["summary"]
+    assert result["can_retry"] is False
+
+
+@pytest.mark.asyncio
+async def test_timeout_keeps_rule_text_and_can_retry(monkeypatch):
+    async def timed_out(*args, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr(
+        "app.services.mood_period_summary_service.settings.QWEN_API_KEY",
+        "test-key",
+    )
+    monkeypatch.setattr(
+        "app.services.mood_period_summary_service.QwenLLMProvider.generate",
+        timed_out,
+    )
+    today = date(2026, 6, 12)
+    moments = [_moment("calm", today, "学习", note="完成了期末复习计划")]
+    svc = MoodPeriodSummaryService()
+    result = await svc.build_summary(moments, period="today", today=today)
+    assert result["can_retry"] is True
+    assert result["ai_generated"] is False
+    assert "完成了期末复习计划" in result["summary"]
+    again = await svc.build_summary(
+        moments,
+        period="today",
+        today=today,
+        attempt=2,
+    )
+    assert again["can_retry"] is False
+    assert again["ai_generated"] is False
+    assert "完成了期末复习计划" in again["summary"]
+    assert again["summary"].endswith("～")
+
+
+@pytest.mark.asyncio
+async def test_incomplete_model_text_uses_rule_summary(monkeypatch):
+    async def incomplete(*args, **kwargs):
+        return "偶尔的失"
+
+    monkeypatch.setattr(
+        "app.services.mood_period_summary_service.settings.QWEN_API_KEY",
+        "test-key",
+    )
+    monkeypatch.setattr(
+        "app.services.mood_period_summary_service.QwenLLMProvider.generate",
+        incomplete,
+    )
+    today = date(2026, 6, 12)
+    moments = [_moment("calm", today, "学习", note="完成了期末复习计划")]
+    svc = MoodPeriodSummaryService()
+    result = await svc.build_summary(moments, period="today", today=today)
+    assert result["can_retry"] is False
+    assert result["ai_generated"] is False
+    assert "完成了期末复习计划" in result["summary"]

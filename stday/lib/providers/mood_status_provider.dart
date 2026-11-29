@@ -84,9 +84,14 @@ final moodStatusAllMomentsProvider =
   },
 );
 
+final moodSummaryAttemptProvider = StateProvider.family<int, MoodSummaryKey>(
+  (ref, key) => 1,
+);
+
 final moodPeriodSummaryProvider =
     FutureProvider.family<MoodPeriodSummaryModel, MoodSummaryKey>(
   (ref, key) async {
+    final attempt = ref.watch(moodSummaryAttemptProvider(key));
     final auth = ref.watch(authProvider);
     if (!auth.isLoggedIn) {
       return MoodPeriodSummaryModel(
@@ -112,6 +117,7 @@ final moodPeriodSummaryProvider =
     return repo.fetchMoodPeriodSummary(
       period: key.period.apiValue,
       categoryFilter: key.categoryFilter,
+      attempt: attempt,
     );
   },
 );

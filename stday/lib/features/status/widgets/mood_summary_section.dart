@@ -15,12 +15,14 @@ class MoodSummarySection extends StatelessWidget {
     required this.period,
     required this.summaryAsync,
     this.locked = false,
+    this.onRetry,
   });
 
   final MoodPalette palette;
   final MoodStatusPeriod period;
   final AsyncValue<MoodPeriodSummaryModel> summaryAsync;
   final bool locked;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -77,13 +79,25 @@ class MoodSummarySection extends StatelessWidget {
                   error: (_, __) => IslandGlassCard(
                     palette: palette,
                     padding: const EdgeInsets.all(16),
-                    child: Text(
-                      '暂时无法生成${period.label}总结，请稍后下拉刷新',
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.45,
-                        color: palette.primary.withValues(alpha: 0.6),
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '暂时无法生成${period.label}总结，请稍后下拉刷新',
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.45,
+                            color: palette.primary.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        if (onRetry != null) ...[
+                          const SizedBox(height: 8),
+                          _SummaryRetryButton(
+                            palette: palette,
+                            onPressed: onRetry!,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   data: (summary) {
@@ -140,6 +154,21 @@ class MoodSummarySection extends StatelessWidget {
                               ),
                             ),
                           ],
+                          if (summary.canRetry && onRetry != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              '这次生成超时了，上面是先整理好的总结。',
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.4,
+                                color: palette.primary.withValues(alpha: 0.55),
+                              ),
+                            ),
+                            _SummaryRetryButton(
+                              palette: palette,
+                              onPressed: onRetry!,
+                            ),
+                          ],
                         ],
                       ),
                     );
@@ -147,6 +176,33 @@ class MoodSummarySection extends StatelessWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _SummaryRetryButton extends StatelessWidget {
+  const _SummaryRetryButton({
+    required this.palette,
+    required this.onPressed,
+  });
+
+  final MoodPalette palette;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: palette.accent,
+          padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: const Text('重新生成'),
+      ),
     );
   }
 }

@@ -578,6 +578,7 @@ async def get_mood_period_summary(
     current_user: User = Depends(get_current_user),
     period: str = Query(default="today", pattern="^(today|week|month|year)$"),
     category_filter: str | None = Query(default=None, max_length=32),
+    attempt: int = Query(default=1, ge=1, le=2),
 ):
     """当前筛选周期下的总体心情总结（聚合统计 + 可选 AI，约 100 字完整展示）。"""
     service = get_profile_service(db)
@@ -586,6 +587,7 @@ async def get_mood_period_summary(
         current_user.id,
         period=period,
         category_filter=category_filter,
+        attempt=attempt,
     )
     return ResponseModel(data=MoodPeriodSummaryRead(**data))
 

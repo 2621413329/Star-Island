@@ -11,6 +11,7 @@ class MoodPeriodSummaryModel {
     required this.aiGenerated,
     required this.totalMoments,
     required this.moodCounts,
+    this.canRetry = false,
     this.categoryFilter,
     this.dominantMood,
   });
@@ -19,6 +20,7 @@ class MoodPeriodSummaryModel {
   final String? categoryFilter;
   final String summary;
   final bool aiGenerated;
+  final bool canRetry;
   final int totalMoments;
   final Map<String, int> moodCounts;
   final String? dominantMood;
@@ -29,6 +31,7 @@ class MoodPeriodSummaryModel {
       categoryFilter: json['category_filter'] as String?,
       summary: (json['summary'] as String? ?? '').trim(),
       aiGenerated: json['ai_generated'] as bool? ?? false,
+      canRetry: json['can_retry'] as bool? ?? false,
       totalMoments: json['total_moments'] as int? ?? 0,
       moodCounts: (json['mood_counts'] as Map<String, dynamic>? ?? {})
           .map((k, v) => MapEntry(k, (v as num).toInt())),

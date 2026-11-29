@@ -28,14 +28,21 @@ class QwenLLMProvider(BaseLLMProvider):
 
         self.client = AsyncOpenAI(api_key=settings.QWEN_API_KEY, base_url=settings.QWEN_BASE_URL)
 
-    async def generate(self, prompt: str, *, model: str | None = None, **kwargs) -> str:
+    async def generate(
+        self,
+        prompt: str,
+        *,
+        model: str | None = None,
+        enable_thinking: bool = False,
+        **kwargs,
+    ) -> str:
         extra_body = dict(kwargs.pop("extra_body", None) or {})
         chosen = model or settings.QWEN_CHAT_MODEL
         if "11434" in settings.QWEN_BASE_URL:
-            extra_body["think"] = True
+            extra_body["think"] = enable_thinking
             kwargs.pop("response_format", None)
         else:
-            extra_body.setdefault("enable_thinking", True)
+            extra_body["enable_thinking"] = enable_thinking
         try:
             response = await self.client.chat.completions.create(
                 model=chosen,

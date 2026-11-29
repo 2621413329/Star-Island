@@ -291,6 +291,7 @@ class MoodPeriodSummaryRead(BaseModel):
     category_filter: str | None = None
     summary: str
     ai_generated: bool = False
+    can_retry: bool = False
     total_moments: int = 0
     mood_counts: dict[str, int] = Field(default_factory=dict)
     dominant_mood: str | None = None

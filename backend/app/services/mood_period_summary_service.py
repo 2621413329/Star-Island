@@ -40,7 +40,7 @@ MAX_SUMMARY_LEN = 140
 MAX_SUMMARY_HARD_CAP = 320
 MAX_CONTENT_ITEMS = 10
 MAX_NOTE_SNIPPET = 40
-AI_CALL_TIMEOUT_SEC = 12.0
+AI_CALL_TIMEOUT_SEC = 15.0
 
 _SUMMARY_ENDINGS = frozenset("。！？…～")
 _INCOMPLETE_TAIL_RE = re.compile(
@@ -65,6 +65,26 @@ def _looks_complete_summary(text: str) -> bool:
     if _INCOMPLETE_TAIL_RE.search(cleaned):
         return False
     return True
+
+
+def _usable_summary(raw: str) -> str | None:
+    """能成句就用模型原文；缺句号时补上，半句则截到上一句。"""
+    cleaned = _clean_summary(
+        re.sub(r"^[\"'「」]+|[\"'「」]+$", "", (raw or "").strip()),
+    )
+    if len(cleaned) >= 8 and _looks_complete_summary(cleaned):
+        return cleaned
+    for index in range(len(cleaned) - 1, 7, -1):
+        if cleaned[index] not in _SUMMARY_ENDINGS:
+            continue
+        candidate = cleaned[: index + 1]
+        if _looks_complete_summary(candidate):
+            return candidate
+    if len(cleaned) >= 8 and not _INCOMPLETE_TAIL_RE.search(cleaned):
+        finished = f"{cleaned}。"
+        if _looks_complete_summary(finished):
+            return finished
+    return None
 
 
 def _clean_summary(text: str, *, hard_cap: int = MAX_SUMMARY_HARD_CAP) -> str:
@@ -295,6 +315,7 @@ class MoodPeriodSummaryService:
         category_filter: str | None = None,
         today: date | None = None,
         companion_name: str = "小星仔",
+        attempt: int = 1,
     ) -> dict[str, Any]:
         today = today or date.today()
         scoped = _filter_moments(
@@ -311,6 +332,7 @@ class MoodPeriodSummaryService:
                 "category_filter": category_filter,
                 "summary": _empty_record_summary(period),
                 "ai_generated": False,
+                "can_retry": False,
                 "total_moments": total,
                 "mood_counts": mood_counts,
                 "dominant_mood": dominant_emotion_by_count(mood_counts),
@@ -333,17 +355,19 @@ class MoodPeriodSummaryService:
             moments=scoped,
         )
 
-        ai_summary, ai_generated = await self._try_ai(
+        ai_summary, ai_generated, can_retry = await self._try_ai(
             stats_line,
             content_block,
             fallback,
             companion_name=companion_name,
+            attempt=attempt,
         )
         return {
             "period": period,
             "category_filter": category_filter,
             "summary": ai_summary,
             "ai_generated": ai_generated,
+            "can_retry": can_retry,
             "total_moments": total,
             "mood_counts": mood_counts,
             "dominant_mood": dominant_emotion_by_count(mood_counts),
@@ -356,9 +380,10 @@ class MoodPeriodSummaryService:
         fallback: str,
         *,
         companion_name: str = "小星仔",
-    ) -> tuple[str, bool]:
+        attempt: int = 1,
+    ) -> tuple[str, bool, bool]:
         if not settings.QWEN_API_KEY:
-            return fallback, False
+            return fallback, False, False
         prompt = PERIOD_SUMMARY_PROMPT.format(
             companion_name=companion_name,
             stats_line=stats_line,
@@ -372,24 +397,26 @@ class MoodPeriodSummaryService:
                     model=settings.QWEN_FAST_MODEL,
                     max_tokens=256,
                     temperature=0.6,
+                    enable_thinking=True,
                 ),
                 timeout=AI_CALL_TIMEOUT_SEC,
-            )
-            cleaned = _clean_summary(
-                re.sub(r"^[\"'「」]+|[\"'「」]+$", "", raw.strip()),
-            )
-            if len(cleaned) >= 8 and _looks_complete_summary(cleaned):
-                return cleaned, True
-            logger.warning(
-                "mood period summary AI: incomplete output (len={}, tail={!r}), using fallback",
-                len(cleaned),
-                cleaned[-8:] if cleaned else "",
             )
         except (asyncio.TimeoutError, TimeoutError):
             logger.warning(
                 "mood period summary AI timed out after {}s",
                 AI_CALL_TIMEOUT_SEC,
             )
+            return fallback, False, attempt < 2
         except Exception as exc:
             logger.warning("mood period summary AI failed: {}", exc)
-        return fallback, False
+            return fallback, False, False
+
+        usable = _usable_summary(raw)
+        if usable:
+            return usable, True, False
+        logger.warning(
+            "mood period summary AI: incomplete output (len={}, tail={!r}), using fallback",
+            len((raw or "").strip()),
+            (raw or "")[-8:],
+        )
+        return fallback, False, False

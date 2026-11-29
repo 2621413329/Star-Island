@@ -732,12 +732,14 @@ class StdayApiDatasource implements UserAppPreferencesPatcher {
   Future<MoodPeriodSummaryModel> fetchMoodPeriodSummary({
     required String period,
     String? categoryFilter,
+    int attempt = 1,
   }) {
     return unwrap(
       _dio.get(
         '/api/v1/profile/mood-period-summary',
         queryParameters: {
           'period': period,
+          'attempt': attempt,
           if (categoryFilter != null) 'category_filter': categoryFilter,
         },
         options: Options(

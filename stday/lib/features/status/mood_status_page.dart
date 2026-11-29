@@ -199,6 +199,17 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
                           period: selectedPeriod,
                           summaryAsync: summaryAsync,
                           locked: !isVip,
+                          onRetry: () {
+                            final key = MoodSummaryKey(
+                              period: selectedPeriod,
+                              categoryFilter: categoryFilter,
+                            );
+                            final attempt =
+                                ref.read(moodSummaryAttemptProvider(key));
+                            ref
+                                .read(moodSummaryAttemptProvider(key).notifier)
+                                .state = attempt >= 2 ? 2 : attempt + 1;
+                          },
                         ),
                         const SizedBox(height: 12),
                         Text(

@@ -43,14 +43,14 @@ WEEKLY_HINT_MAX_LEN = 160
 
 WEEKLY_HINT_PROMPT = """你是成长记录 App 的温柔陪伴助手「{companion_name}」。根据用户本周真实日常记录，写一段本周小结（纯中文，约110–150字，完整句末结束，不加引号与标题，不说教、不诊断）。
 要求：
-1. 先温柔回应用户确实写下的具体日常内容或主题，不要泛泛而谈；
+1. 用主题和情绪概括这周，不要引用日记原句，不要使用「比如」；
 2. 再总结这周的情绪/生活节奏；
 3. 最后给出真诚的正反馈，肯定用户愿意记录、坚持生活或照顾自己的努力；
 4. 不编造数据里没有的事件。
 数据：{stats}
 只输出小结正文。"""
 
-AI_CALL_TIMEOUT_SEC = 12.0
+AI_CALL_TIMEOUT_SEC = 15.0
 
 
 class GrowthObservationAnalysisService:
@@ -209,30 +209,23 @@ class GrowthObservationAnalysisService:
             tag_labels = "、".join(label for label, _ in top_tags)
             tag_part = f"，{tag_labels}出现得比较多"
 
-        snippet = ""
-        for moment in sorted(moments, key=lambda m: m.moment_date, reverse=True):
-            note = self._moment_note_snippet(moment, limit=18)
-            if note:
-                snippet = f"，比如「{note}」"
-                break
-
         if direction == "significantly_worsening":
             return (
-                f"这周记录了 {len(moments)} 次{tag_part}{snippet}，"
+                f"这周记录了 {len(moments)} 次{tag_part}，"
                 f"能把这些不容易的时刻写下来，本身就是在认真照顾自己。最近好像有点累，{companion_name}陪你慢慢来～"
             )
         if direction == "worsening":
             return (
-                f"这周记录了 {len(moments)} 次{tag_part}{snippet}，"
+                f"这周记录了 {len(moments)} 次{tag_part}，"
                 f"你没有忽略这些变化，而是把它们留下来了，这很珍贵。情绪有些起伏，给自己一点空隙吧～"
             )
         if len(moments) >= 5:
             return (
-                f"这周已记录 {len(moments)} 次{tag_part}{snippet}，"
+                f"这周已记录 {len(moments)} 次{tag_part}，"
                 f"这些细小的记录正在帮你看见自己的节奏，能够持续写下来很棒，继续保持～"
             )
         return (
-            f"这周记录了 {len(moments)} 次{tag_part}{snippet}，"
+            f"这周记录了 {len(moments)} 次{tag_part}，"
             f"愿意把生活里的片段写下来，就是在认真和自己站在一起。整体节奏还不错，{companion_name}会继续陪你记录～"
         )
 
@@ -281,10 +274,12 @@ class GrowthObservationAnalysisService:
                 model=settings.QWEN_FAST_MODEL,
                 temperature=0.35,
                 max_tokens=160,
+                enable_thinking=True,
             ),
             timeout=AI_CALL_TIMEOUT_SEC,
         )
         cleaned = re.sub(r"\s+", "", (raw or "").strip())
+        cleaned = re.sub(r"[，,]?比如「[^」]*」", "", cleaned)
         if len(cleaned) < 6:
             return ""
         return cleaned
