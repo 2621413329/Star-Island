@@ -39,7 +39,7 @@ from app.services.polaroid_rules import (
 )
 from app.services.profile_service import ProfileService
 
-AI_TIMEOUT_SEC = 15.0
+AI_TIMEOUT_SEC = 30.0
 SOURCE_LIMIT = 8
 EXCERPT_LIMIT = 100
 
@@ -313,7 +313,7 @@ async def summarize_polaroid_back(
                     prompt,
                     model=settings.QWEN_FAST_MODEL,
                     temperature=0.35,
-                    max_tokens=360,
+                    max_tokens=1024,
                     enable_thinking=True,
                 ),
                 timeout=AI_TIMEOUT_SEC,

@@ -50,7 +50,7 @@ WEEKLY_HINT_PROMPT = """你是成长记录 App 的温柔陪伴助手「{companio
 数据：{stats}
 只输出小结正文。"""
 
-AI_CALL_TIMEOUT_SEC = 15.0
+AI_CALL_TIMEOUT_SEC = 30.0
 
 
 class GrowthObservationAnalysisService:
@@ -273,7 +273,7 @@ class GrowthObservationAnalysisService:
                 prompt,
                 model=settings.QWEN_FAST_MODEL,
                 temperature=0.35,
-                max_tokens=160,
+                max_tokens=1024,
                 enable_thinking=True,
             ),
             timeout=AI_CALL_TIMEOUT_SEC,

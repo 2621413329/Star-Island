@@ -40,7 +40,7 @@ MAX_SUMMARY_LEN = 140
 MAX_SUMMARY_HARD_CAP = 320
 MAX_CONTENT_ITEMS = 10
 MAX_NOTE_SNIPPET = 40
-AI_CALL_TIMEOUT_SEC = 15.0
+AI_CALL_TIMEOUT_SEC = 30.0
 
 _SUMMARY_ENDINGS = frozenset("。！？…～")
 _INCOMPLETE_TAIL_RE = re.compile(
@@ -395,7 +395,7 @@ class MoodPeriodSummaryService:
                 provider.generate(
                     prompt,
                     model=settings.QWEN_FAST_MODEL,
-                    max_tokens=256,
+                    max_tokens=1024,
                     temperature=0.6,
                     enable_thinking=True,
                 ),
