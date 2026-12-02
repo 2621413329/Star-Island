@@ -13,7 +13,7 @@ abstract final class StoryIslandLayout {
   static const homeMapBuildingScale = 0.44;
 
   /// 详情页建筑立面相对归一化 size 的视觉放大（贴地脚点仍受椭圆约束）。
-  static const detailBuildingVisualScale = 2.05;
+  static const detailBuildingVisualScale = 4.10;
 
   /// 副岛详情小人站位：落在岛心略偏前的草面，避免沿用主岛前缘 (0.5, 0.625) 掉出岛缘。
   static const companionStandPos = Offset(0.50, 0.56);
@@ -41,10 +41,10 @@ abstract final class StoryIslandLayout {
     return 0.17 + 0.07 * t;
   }
 
-  /// 详情页建筑占岛面高度的比例。随等级变高，但始终留出草地。
+  /// 详情页建筑占岛面高度的比例。随等级变高。
   static double detailBuildingHeightFactor(int level) {
     final t = (level.clamp(1, 10) - 1) / 9;
-    return 0.34 + 0.10 * t;
+    return 0.68 + 0.20 * t;
   }
 
   static Offset buildingAnchorForLevel(StoryIslandProgressLevelModel level) =>

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -41,7 +42,6 @@ import 'write_story_draft_store.dart';
 enum StoryInputMode { text, voice }
 
 const _collapsedSheetFactor = 0.16;
-const _closeDragThreshold = 120.0;
 const _maxSheetHeightFactor = 0.88;
 
 /// 键盘弹出时，输入框会让外层滚动把整张面板顶出屏幕，只剩底色。
@@ -116,7 +116,6 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
   bool _submittedSuccessfully = false;
   double _sheetExtent = _maxSheetHeightFactor;
   bool _fittedSheet = false;
-  double _closePull = 0;
   // 已经铺进面板底部的键盘高度。比系统 inset 晚一帧，等面板先长高再让位，避免挤爆。
   double _appliedKeyboard = 0;
   double _trackedKeyboard = 0;
@@ -244,11 +243,29 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     if (keyboard > 0) _scheduleSheetFit(forKeyboard: true);
   }
 
+  void _releaseComposer() {
+    final composer = _composerOpen;
+    _composerOpen = null;
+    if (composer == null) return;
+    void apply() {
+      try {
+        composer.state = false;
+      } catch (_) {}
+    }
+
+    // 手指拖动收起时，卸载发生在布局阶段，这时直接改 provider 会打断构建。
+    if (WidgetsBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      apply();
+    } else {
+      Future.microtask(apply);
+    }
+  }
+
   @override
   void dispose() {
     _placeholderTimer?.cancel();
     _sheetController.dispose();
-    _composerOpen?.state = false;
+    _releaseComposer();
     if (_pendingVoice != null) {
       unawaited(deleteVoiceFile(_pendingVoice!.path));
     }
@@ -356,19 +373,26 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
 
   bool _onSheetScroll(ScrollNotification notification) {
     if (_submitting || !_sheetController.isAttached) return false;
-    final atPeek = _sheetController.size <= _collapsedSheetFactor + 0.02;
-    if (notification is OverscrollNotification &&
-        notification.overscroll < 0 &&
-        atPeek) {
-      _closePull += -notification.overscroll;
-      if (_closePull > _closeDragThreshold) {
-        _closePull = 0;
-        _closeSheet(persistDraft: true);
-      }
-    } else if (notification is ScrollEndNotification) {
-      _closePull = 0;
+    if (notification is ScrollEndNotification) {
+      _closeIfDraggedAway();
     }
     return false;
+  }
+
+  bool _onSheetExtent(DraggableScrollableNotification notification) {
+    if (notification.extent > 0.02) return false;
+    _closeIfDraggedAway();
+    return false;
+  }
+
+  void _closeIfDraggedAway() {
+    if (_submitting || _exitHandled || !_sheetController.isAttached) return;
+    if (_sheetController.size > 0.02) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _exitHandled || _submitting) return;
+      if (!_sheetController.isAttached || _sheetController.size > 0.02) return;
+      _closeSheet(persistDraft: true);
+    });
   }
 
   void _onScrimTap() {
@@ -817,19 +841,21 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
                   ),
                 ),
                 Positioned.fill(
-                  child: NotificationListener<ScrollNotification>(
+                  child: NotificationListener<DraggableScrollableNotification>(
+                    onNotification: keyboard > 0 ? (_) => false : _onSheetExtent,
+                    child: NotificationListener<ScrollNotification>(
                     onNotification:
                         keyboard > 0 ? (_) => false : _onSheetScroll,
                     child: DraggableScrollableSheet(
                       controller: _sheetController,
                       expand: true,
                       initialChildSize: sheetExtent,
-                      minChildSize: _collapsedSheetFactor,
+                      minChildSize: 0,
                       maxChildSize: maxChildSize,
                       snap: keyboard <= 0,
                       snapAnimationDuration:
                           const Duration(milliseconds: 180),
-                      shouldCloseOnMinExtent: false,
+                      shouldCloseOnMinExtent: true,
                       builder: (context, scrollController) {
                         if (!_fittedSheet && keyboard <= 0) {
                           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -927,6 +953,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
                           ),
                         );
                       },
+                    ),
                     ),
                   ),
                 ),

@@ -205,9 +205,11 @@ class BoardPointerSession {
   }
 
   Offset _limitPan(Offset value, double atZoom) {
+    // 回到 1 倍时必须回到原位。否则岛面留在一侧，另一侧露出底色。
+    if (atZoom <= 1.02) return Offset.zero;
     final extra = (atZoom - 1).clamp(0.0, 3.0);
-    final maxX = viewportSize.width * (0.36 + extra * 0.72);
-    final maxY = viewportSize.height * (0.10 + extra * 0.48);
+    final maxX = viewportSize.width * extra * 0.72;
+    final maxY = viewportSize.height * extra * 0.48;
     return Offset(
       value.dx.clamp(-maxX, maxX),
       value.dy.clamp(-maxY, maxY),

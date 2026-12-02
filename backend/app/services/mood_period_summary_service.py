@@ -471,6 +471,8 @@ class MoodPeriodSummaryService:
         if not settings.QWEN_API_KEY:
             return fallback, False, False
         long = _is_long_period(period)
+        # 成长轨迹的本周需要思考；今天、本月、本年直接出正文。
+        thinking = period == "week"
         if period == "year":
             template = PERIOD_SUMMARY_PROMPT_YEAR
         elif period == "month":
@@ -489,9 +491,9 @@ class MoodPeriodSummaryService:
                 provider.generate(
                     prompt,
                     model=settings.QWEN_FAST_MODEL,
-                    max_tokens=2800 if long else 1024,
+                    max_tokens=1400 if long else (1024 if thinking else 480),
                     temperature=0.6,
-                    enable_thinking=True,
+                    enable_thinking=thinking,
                 ),
                 timeout=LONG_AI_CALL_TIMEOUT_SEC if long else AI_CALL_TIMEOUT_SEC,
             )

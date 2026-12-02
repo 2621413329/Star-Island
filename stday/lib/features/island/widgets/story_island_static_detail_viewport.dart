@@ -574,7 +574,7 @@ class _StoryIslandBuildingImage extends StatelessWidget {
     final building = placement.building;
     final sprite = building.sprite;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final cacheW = (placement.rect.width * dpr).round().clamp(48, 256);
+    final cacheW = (placement.rect.width * dpr).round().clamp(48, 768);
 
     Widget child = sprite == null
         ? _StoryIslandBuildingFallback(level: building.level)
@@ -673,7 +673,7 @@ class _StoryIslandBuildingLayout {
       final t when t.contains('center') => 1.06,
       _ => 0.94,
     };
-    final cap = math.max(188.0, viewportSize.shortestSide * 0.42);
+    final cap = math.max(376.0, viewportSize.shortestSide * 0.84);
     return (base *
             ringScale *
             BuildingDepthScale.forAnchorDy(building.anchor.dy) *
@@ -696,7 +696,7 @@ class _StoryIslandBuildingLayout {
       viewportSize,
     );
     final width =
-        (height * 0.92).clamp(56.0, viewportSize.shortestSide * 0.46).toDouble();
+        (height * 0.92).clamp(56.0, viewportSize.shortestSide * 0.92).toDouble();
     return Rect.fromLTWH(
       anchor.dx - width / 2,
       anchor.dy - height,

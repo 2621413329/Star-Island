@@ -273,8 +273,8 @@ class GrowthObservationAnalysisService:
                 prompt,
                 model=settings.QWEN_FAST_MODEL,
                 temperature=0.35,
-                max_tokens=1024,
-                enable_thinking=True,
+                max_tokens=480,
+                enable_thinking=False,
             ),
             timeout=AI_CALL_TIMEOUT_SEC,
         )

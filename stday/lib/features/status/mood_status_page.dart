@@ -69,6 +69,8 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
       error: (e, _) => IslandScaffold(
         palette: palette,
         child: SafeArea(
+          left: false,
+          right: false,
           child: Center(child: Text('加载失败：$e')),
         ),
       ),
@@ -223,6 +225,8 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
         return IslandScaffold(
           palette: palette,
           child: SafeArea(
+            left: false,
+            right: false,
             child: CustomScrollView(
               primary: false,
               physics: const AlwaysScrollableScrollPhysics(

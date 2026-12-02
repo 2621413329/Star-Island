@@ -56,6 +56,61 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('下滑到底后关闭记录面板', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          moodPaletteProvider.overrideWithValue(paletteForMood(null)),
+          isVipProvider.overrideWithValue(false),
+          profileProvider.overrideWith(_StillProfile.new),
+          localeControllerProvider.overrideWith(_ZhLocale.new),
+        ],
+        child: MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const WriteStoryPage(),
+                      ),
+                    );
+                  },
+                  child: const Text('打开记录'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开记录'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('今天发生了什么？'), findsWidgets);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('今天发生了什么？').first),
+    );
+    await gesture.moveBy(const Offset(0, 700));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('今天发生了什么？'), findsNothing);
+    expect(find.text('记录并分析'), findsNothing);
+    expect(find.text('打开记录'), findsOneWidget);
+  });
+
   testWidgets('键盘弹出时背后页面不缩小，记录按钮留在键盘上方', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(390, 844);

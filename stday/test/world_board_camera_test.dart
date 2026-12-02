@@ -66,6 +66,24 @@ void main() {
     expect(session.up(1), isFalse);
   });
 
+  test('pinch back to the start recenters the island', () {
+    const size = Size(400, 800);
+    final session = BoardPointerSession(viewportSize: size);
+    const left = Offset(150, 400);
+    const right = Offset(250, 400);
+    session
+      ..down(1, left)
+      ..down(2, right)
+      ..move(1, const Offset(80, 400))
+      ..move(2, const Offset(320, 400));
+    expect(session.zoom, greaterThan(1.4));
+    session
+      ..move(1, left)
+      ..move(2, right);
+    expect(session.zoom, closeTo(1, 0.02));
+    expect(session.pan, Offset.zero);
+  });
+
   test('one finger does not pan until the island is zoomed', () {
     final session = BoardPointerSession(viewportSize: const Size(400, 800));
     session.down(1, const Offset(200, 400));

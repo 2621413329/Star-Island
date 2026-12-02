@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/layout/main_shell_insets.dart';
 import '../../../core/theme/app_fonts.dart';
 import '../../../data/models/polaroid_models.dart';
 import '../../../data/models/profile_models.dart';
@@ -215,13 +217,15 @@ class _PolaroidAlbumPageState extends ConsumerState<PolaroidAlbumPage>
           count: _cards.length,
           viewportWidth: constraints.maxWidth,
         );
-        // 卡片少时仍至少铺满一屏，避免底部露出默认白色。
+        final navClearance = MainShellInsets.bottom(context);
+        // 卡片少时仍至少铺满一屏，避免底部露出默认白色。最后一行留出底栏。
         final boardHeight = board.height < constraints.maxHeight
             ? constraints.maxHeight
             : board.height;
         final slots = PolaroidSpread.slots(_cards.length, board);
         final cardWidth = PolaroidSpread.cardWidthFor(board.width);
         return SingleChildScrollView(
+          padding: EdgeInsets.only(bottom: navClearance),
           child: SizedBox(
             width: constraints.maxWidth,
             height: boardHeight,
@@ -283,45 +287,66 @@ class _PolaroidAlbumPageState extends ConsumerState<PolaroidAlbumPage>
     final page = _page;
     if (page == null) return const SizedBox.shrink();
     final zoom = CurvedAnimation(parent: _zoom, curve: Curves.easeOutCubic);
-    return Column(
-      children: [
-        const SizedBox(height: 8),
-        Text(
-          '${_pageIndex + 1} / ${_cards.length}',
-          style: appTextStyle(color: widget.scene.ink.withValues(alpha: 0.72), fontSize: 13),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.72, end: 1).animate(zoom),
-            child: PageView.builder(
-              key: const Key('polaroid-viewer'),
-              controller: page,
-              itemCount: _cards.length,
-              onPageChanged: (index) {
-                setState(() => _pageIndex = index);
-                _schedulePoll();
-              },
-              itemBuilder: (context, index) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 36),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 340),
-                      child: PolaroidCard(
-                        key: ValueKey(_cards[index].id),
-                        card: _cards[index],
-                        scene: widget.scene,
-                        onOpenMoment: _openMoment,
-                      ),
+    final navClearance = MainShellInsets.bottom(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: navClearance),
+      child: Column(
+        children: [
+          const SizedBox(height: 4),
+          Text(
+            '${_pageIndex + 1} / ${_cards.length}',
+            style: appTextStyle(color: widget.scene.ink.withValues(alpha: 0.72), fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: ScaleTransition(
+              alignment: Alignment.topCenter,
+              scale: Tween<double>(begin: 0.72, end: 1).animate(zoom),
+              child: PageView.builder(
+                key: const Key('polaroid-viewer'),
+                controller: page,
+                itemCount: _cards.length,
+                onPageChanged: (index) {
+                  setState(() => _pageIndex = index);
+                  _schedulePoll();
+                },
+                itemBuilder: (context, index) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 0, 28, 4),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final maxWidth = math.min(340.0, constraints.maxWidth);
+                        final maxHeight = constraints.maxHeight.isFinite
+                            ? constraints.maxHeight
+                            : maxWidth / polaroidCardAspect;
+                        var width = maxWidth;
+                        var height = width / polaroidCardAspect;
+                        if (height > maxHeight) {
+                          height = maxHeight;
+                          width = height * polaroidCardAspect;
+                        }
+                        return Align(
+                          alignment: Alignment.topCenter,
+                          child: SizedBox(
+                            width: width,
+                            height: height,
+                            child: PolaroidCard(
+                              key: ValueKey(_cards[index].id),
+                              card: _cards[index],
+                              scene: widget.scene,
+                              onOpenMoment: _openMoment,
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

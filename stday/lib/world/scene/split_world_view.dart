@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:ui';
 
 import 'package:flame/game.dart' hide Matrix4;
-import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -10,7 +9,7 @@ import 'world_board_camera.dart';
 import 'world_paint_pass.dart';
 import 'world_render_probe.dart';
 
-/// 主岛详情：天空、海面、云和岛体画在同一层，由外层取景器一起缩放。
+/// 主岛详情：天空、海面和云铺满画面且不跟随手指。双指只缩放岛体。
 ///
 /// 静止贴图每帧只 replay。点击在取景器里换算回缩放前的坐标，和贴图用同一套。
 class SplitWorldView extends StatefulWidget {
@@ -31,7 +30,6 @@ class _SplitWorldViewState extends State<SplitWorldView>
   final _island = _RetainedHandle();
   Timer? _catchUp;
   _WorldBoardBox? _board;
-  _RenderBoardZoom? _zoom;
   bool _dynamicPrimed = false;
   final _pointers = BoardPointerSession();
 
@@ -70,7 +68,7 @@ class _SplitWorldViewState extends State<SplitWorldView>
   }
 
   void _onBoardTransform() {
-    final box = _zoom;
+    final box = _board;
     if (box == null) return;
     box
       ..zoom = _host.boardZoom == 0 ? 1.0 : _host.boardZoom
@@ -113,26 +111,18 @@ class _SplitWorldViewState extends State<SplitWorldView>
       fit: StackFit.expand,
       children: [
         const ColoredBox(color: Color(0xFFD6ECFA)),
-        _BoardZoom(
+        _WorldBoardPaint(
+          game: game,
+          host: _host,
+          backdrop: _backdrop,
+          island: _island,
           zoom: zoom,
           pan: _host.boardPan,
-          onBox: (box) => _zoom = box,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _WorldBoardPaint(
-                game: game,
-                host: _host,
-                backdrop: _backdrop,
-                island: _island,
-                onBox: (box) => _board = box,
-              ),
-              GameWidget(
-                game: game,
-                addRepaintBoundary: false,
-              ),
-            ],
-          ),
+          onBox: (box) => _board = box,
+        ),
+        GameWidget(
+          game: game,
+          addRepaintBoundary: false,
         ),
         // 手势放在取景器外面。放在缩放后的子树上时，双指间距会被变换抵消，放大没有效果。
         // 不用缩放手势竞技场：第一指会先被收下，第二指的缩放经常算成 1，画面只被平移。
@@ -151,7 +141,7 @@ class _SplitWorldViewState extends State<SplitWorldView>
   double get _currentZoom => _host.boardZoom == 0 ? 1.0 : _host.boardZoom;
 
   Size _viewportSize() {
-    final box = _zoom;
+    final box = _board;
     if (box != null && box.hasSize && !box.size.isEmpty) return box.size;
     return const Size(390, 844);
   }
@@ -191,7 +181,7 @@ class _SplitWorldViewState extends State<SplitWorldView>
   }
 
   void _emitTap(Offset local) {
-    final box = _zoom;
+    final box = _board;
     if (box == null || !box.hasSize) return;
     final gameSize = widget.game.size;
     if (gameSize.x <= 0 || gameSize.y <= 0) return;
@@ -211,6 +201,7 @@ class _SplitWorldViewState extends State<SplitWorldView>
 class _RetainedHandle {
   bool dirty = true;
   Picture? picture;
+  Size recorded = Size.zero;
 }
 
 class _WorldBoardPaint extends LeafRenderObjectWidget {
@@ -219,6 +210,8 @@ class _WorldBoardPaint extends LeafRenderObjectWidget {
     required this.host,
     required this.backdrop,
     required this.island,
+    required this.zoom,
+    required this.pan,
     required this.onBox,
   });
 
@@ -226,6 +219,8 @@ class _WorldBoardPaint extends LeafRenderObjectWidget {
   final WorldPaintHost host;
   final _RetainedHandle backdrop;
   final _RetainedHandle island;
+  final double zoom;
+  final Offset pan;
   final ValueChanged<_WorldBoardBox> onBox;
 
   @override
@@ -235,6 +230,8 @@ class _WorldBoardPaint extends LeafRenderObjectWidget {
       host: host,
       backdrop: backdrop,
       island: island,
+      zoom: zoom,
+      pan: pan,
     );
     onBox(box);
     return box;
@@ -246,7 +243,9 @@ class _WorldBoardPaint extends LeafRenderObjectWidget {
       ..game = game
       ..host = host
       ..backdrop = backdrop
-      ..island = island;
+      ..island = island
+      ..zoom = zoom
+      ..pan = pan;
     onBox(renderObject);
   }
 }
@@ -257,12 +256,32 @@ class _WorldBoardBox extends RenderBox {
     required this.host,
     required this.backdrop,
     required this.island,
-  });
+    required double zoom,
+    required Offset pan,
+  })  : _zoom = zoom,
+        _pan = pan;
 
   FlameGame game;
   WorldPaintHost host;
   _RetainedHandle backdrop;
   _RetainedHandle island;
+  double _zoom;
+  Offset _pan;
+
+  double get zoom => _zoom;
+  Offset get pan => _pan;
+
+  set zoom(double value) {
+    if (_zoom == value) return;
+    _zoom = value;
+    markNeedsPaint();
+  }
+
+  set pan(Offset value) {
+    if (_pan == value) return;
+    _pan = value;
+    markNeedsPaint();
+  }
 
   @override
   void dispose() {
@@ -288,21 +307,40 @@ class _WorldBoardBox extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     if (size.isEmpty) return;
+    _matchGameSize();
     final canvas = context.canvas;
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
     host.withNeutralViewfinder(() {
       _ensurePicture(backdrop, WorldPaintPass.backdrop);
-      canvas.drawPicture(backdrop.picture!);
+      _drawFilled(canvas, backdrop);
       _drawLive(canvas, WorldPaintPass.backMotion);
+      canvas.save();
+      if (_zoom != 1.0 || _pan != Offset.zero) {
+        canvas.transform(_islandMatrix().storage);
+      }
       _ensurePicture(island, WorldPaintPass.island);
-      canvas.drawPicture(island.picture!);
+      _drawFilled(canvas, island);
       _drawLive(canvas, WorldPaintPass.frontMotion);
+      canvas.restore();
     });
     canvas.restore();
   }
 
-  /// 贴图按不缩放的画面录下。整幅画面由外层取景器一起缩放。
+  /// 贴图按视口尺寸录制。比视口窄时横向铺满，避免一侧露出底色。
+  void _matchGameSize() {
+    final target = Vector2(size.width, size.height);
+    if (target.x <= 0 || target.y <= 0) return;
+    final current = game.size;
+    if ((current.x - target.x).abs() < 0.5 &&
+        (current.y - target.y).abs() < 0.5) {
+      return;
+    }
+    game.onGameResize(target);
+    backdrop.dirty = true;
+    island.dirty = true;
+  }
+
   void _ensurePicture(_RetainedHandle handle, WorldPaintPass pass) {
     if (!handle.dirty && handle.picture != null) return;
     WorldRenderProbe.notePictureRecorder(outer: true);
@@ -314,7 +352,24 @@ class _WorldBoardBox extends RenderBox {
     host.paintPass = previous;
     handle.picture?.dispose();
     handle.picture = recorder.endRecording();
+    handle.recorded = Size(game.size.x, game.size.y);
     handle.dirty = false;
+  }
+
+  void _drawFilled(Canvas canvas, _RetainedHandle handle) {
+    final picture = handle.picture;
+    if (picture == null) return;
+    final recorded = handle.recorded;
+    final scaleX = recorded.width > 1 ? size.width / recorded.width : 1.0;
+    final scaleY = recorded.height > 1 ? size.height / recorded.height : 1.0;
+    if ((scaleX - 1).abs() < 0.01 && (scaleY - 1).abs() < 0.01) {
+      canvas.drawPicture(picture);
+      return;
+    }
+    canvas.save();
+    canvas.scale(scaleX, scaleY);
+    canvas.drawPicture(picture);
+    canvas.restore();
   }
 
   void _drawLive(Canvas canvas, WorldPaintPass pass) {
@@ -324,103 +379,14 @@ class _WorldBoardBox extends RenderBox {
     game.render(canvas);
     host.paintPass = previous;
   }
-}
 
-/// 把天空、海面、云和岛体绕画面中心一起缩放。点击在这里换回缩放前的坐标。
-class _BoardZoom extends SingleChildRenderObjectWidget {
-  const _BoardZoom({
-    required this.zoom,
-    required this.pan,
-    required this.onBox,
-    required super.child,
-  });
-
-  final double zoom;
-  final Offset pan;
-  final ValueChanged<_RenderBoardZoom> onBox;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) {
-    final box = _RenderBoardZoom(zoom: zoom, pan: pan);
-    onBox(box);
-    return box;
-  }
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderBoardZoom renderObject) {
-    renderObject
-      ..zoom = zoom
-      ..pan = pan;
-    onBox(renderObject);
-  }
-}
-
-class _RenderBoardZoom extends RenderProxyBox {
-  _RenderBoardZoom({required double zoom, required Offset pan})
-      : _zoom = zoom,
-        _pan = pan;
-
-  double _zoom;
-  Offset _pan;
-  final LayerHandle<TransformLayer> _transformLayer =
-      LayerHandle<TransformLayer>();
-
-  double get zoom => _zoom;
-  Offset get pan => _pan;
-
-  bool get _hasTransform => _zoom != 1.0 || _pan != Offset.zero;
-
-  set zoom(double value) {
-    if (_zoom == value) return;
-    final before = _hasTransform;
-    _zoom = value;
-    if (_hasTransform != before) markNeedsCompositingBitsUpdate();
-    markNeedsPaint();
-  }
-
-  set pan(Offset value) {
-    if (_pan == value) return;
-    final before = _hasTransform;
-    _pan = value;
-    if (_hasTransform != before) markNeedsCompositingBitsUpdate();
-    markNeedsPaint();
-  }
-
-  @override
-  bool get alwaysNeedsCompositing => child != null && _hasTransform;
-
-  @override
-  void dispose() {
-    _transformLayer.layer = null;
-    super.dispose();
-  }
-
-  /// 必须用 [TransformLayer]（pushTransform），不能只改 canvas：
-  /// 子树含 repaint boundary / GameWidget 时，父级 canvas 变换不会传到合成层，
-  /// 表现为双指缩放状态在变、岛面却不动，名称气泡却跟着数学相机漂走。
-  Matrix4 _boardMatrix() {
+  /// 只作用在岛面贴图上。天空和海面留在这一层外面。
+  Matrix4 _islandMatrix() {
     final cx = size.width / 2;
     final cy = size.height / 2;
     return Matrix4.identity()
       ..translateByDouble(cx + _pan.dx, cy + _pan.dy, 0, 1)
       ..scaleByDouble(_zoom, _zoom, 1.0, 1)
       ..translateByDouble(-cx, -cy, 0, 1);
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (child == null) return;
-    if (!_hasTransform) {
-      _transformLayer.layer = null;
-      super.paint(context, offset);
-      return;
-    }
-    _transformLayer.layer = context.pushTransform(
-      needsCompositing,
-      offset,
-      _boardMatrix(),
-      super.paint,
-      oldLayer: _transformLayer.layer,
-    );
   }
 }
