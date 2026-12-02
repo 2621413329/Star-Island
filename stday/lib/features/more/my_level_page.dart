@@ -406,12 +406,17 @@ class _LevelLadderCard extends StatelessWidget {
               threshold: GrowthSystem.cumulativeXpForLevel(level),
               reached: currentLevel > level || (currentLevel == level),
               current: currentLevel == level,
-              onTap: () => showTitlePreviewDialog(
-                context,
-                level: level,
-                title: GrowthSystem.levelTitle(level),
-                threshold: GrowthSystem.cumulativeXpForLevel(level),
-              ),
+              onTap: () {
+                final reached =
+                    currentLevel > level || currentLevel == level;
+                showTitlePreviewDialog(
+                  context,
+                  level: level,
+                  title: GrowthSystem.levelTitle(level),
+                  threshold: GrowthSystem.cumulativeXpForLevel(level),
+                  unlocked: reached,
+                );
+              },
             ),
           ],
         ],
@@ -469,11 +474,14 @@ class _LevelRow extends StatelessWidget {
                   ),
                 ),
               ),
-              LevelTitleBadgeImage(
-                level: level,
-                size: 40,
-                borderRadius: 10,
-              ),
+              if (reached)
+                LevelTitleBadgeImage(
+                  level: level,
+                  size: 40,
+                  borderRadius: 10,
+                )
+              else
+                const _LockedMysteryBadge(size: 40),
               const SizedBox(width: 8),
               Text(
                 threshold == 0 ? '起点' : '$threshold',
@@ -482,6 +490,35 @@ class _LevelRow extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LockedMysteryBadge extends StatelessWidget {
+  const _LockedMysteryBadge({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFE6DA),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2D5C4)),
+      ),
+      child: const Text(
+        '?',
+        style: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w800,
+          color: Color(0xFFB7A894),
+          height: 1,
         ),
       ),
     );
@@ -561,14 +598,17 @@ class _IslandUnlockCard extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          group.summaryLabel,
+                          currentLevel >= group.level
+                              ? group.summaryLabel
+                              : '？',
                           style: appTextStyle(
                             fontSize: 13,
                             color: const Color(0xFF5D4E44),
                           ),
                         ),
                       ),
-                      if (group.items.length > 1)
+                      if (currentLevel >= group.level &&
+                          group.items.length > 1)
                         Text(
                           '${group.items.length}项',
                           style: appTextStyle(

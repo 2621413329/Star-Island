@@ -47,8 +47,8 @@ void main() {
     expect(last.dx, greaterThan(first.dx));
     expect(last.dy, lessThan(first.dy));
     for (final anchor in anchors) {
-      expect(anchor.dx, inInclusiveRange(0.28, 0.52));
-      expect(anchor.dy, inInclusiveRange(0.46, 0.64));
+      expect(anchor.dx, inInclusiveRange(0.44, 0.58));
+      expect(anchor.dy, inInclusiveRange(0.46, 0.60));
     }
   });
 

@@ -10,18 +10,27 @@ class WeatherAtmosphereConfig {
 
   static IslandWeather weatherFromSnapshot(RealWeatherSnapshot weather) {
     final code = weather.weatherCode;
+    final precipitation = _precipitationKind(code);
+    if (precipitation != null) return precipitation;
     if (weather.windSpeedKmh >= 40) return IslandWeather.windy;
     if (code == 0) {
       return weather.isDay ? IslandWeather.sunny : IslandWeather.softCloud;
     }
     if (code <= 3) return IslandWeather.softCloud;
     if (code == 45 || code == 48) return IslandWeather.overcast;
-    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-      return IslandWeather.drizzle;
-    }
-    if (code >= 95) return IslandWeather.windy;
-    if (code >= 71) return IslandWeather.overcast;
     return IslandWeather.softCloud;
+  }
+
+  /// Open-Meteo / WMO 天气码。降水优先于大风，避免暴雨被画成晴风。
+  static IslandWeather? _precipitationKind(int code) {
+    return switch (code) {
+      51 || 53 || 56 || 61 || 80 => IslandWeather.drizzle,
+      55 || 63 || 65 || 66 || 67 || 81 => IslandWeather.heavyRain,
+      82 || 95 || 96 || 99 => IslandWeather.storm,
+      71 || 77 || 85 => IslandWeather.lightSnow,
+      73 || 75 || 86 => IslandWeather.heavySnow,
+      _ => null,
+    };
   }
 
   static MoodAtmospherePreset fromSnapshot(RealWeatherSnapshot weather) {
@@ -100,6 +109,54 @@ class WeatherAtmosphereConfig {
           rain: true,
           lifePreset: 'drizzle',
           fogOpacity: 0.24,
+        ),
+      IslandWeather.heavyRain => const MoodAtmospherePreset(
+          skyTop: Color(0xFF546E7A),
+          skyBottom: Color(0xFF90A4AE),
+          sunIntensity: 0.16,
+          cloudDensity: 0.94,
+          windStrength: 0.46,
+          waveIntensity: 0.7,
+          particlePreset: 'heavy_rain',
+          rain: true,
+          lifePreset: 'drizzle',
+          fogOpacity: 0.32,
+        ),
+      IslandWeather.storm => const MoodAtmospherePreset(
+          skyTop: Color(0xFF37474F),
+          skyBottom: Color(0xFF607D8B),
+          sunIntensity: 0.08,
+          cloudDensity: 1,
+          windStrength: 0.92,
+          waveIntensity: 0.86,
+          particlePreset: 'storm',
+          rain: true,
+          lifePreset: 'wind',
+          fogOpacity: 0.4,
+        ),
+      IslandWeather.lightSnow => const MoodAtmospherePreset(
+          skyTop: Color(0xFFD7E3EA),
+          skyBottom: Color(0xFFF4F7F8),
+          sunIntensity: 0.42,
+          cloudDensity: 0.5,
+          windStrength: 0.16,
+          waveIntensity: 0.22,
+          particlePreset: 'light_snow',
+          rain: false,
+          lifePreset: 'breeze',
+          fogOpacity: 0.16,
+        ),
+      IslandWeather.heavySnow => const MoodAtmospherePreset(
+          skyTop: Color(0xFFB0BEC5),
+          skyBottom: Color(0xFFECEFF1),
+          sunIntensity: 0.18,
+          cloudDensity: 0.84,
+          windStrength: 0.34,
+          waveIntensity: 0.26,
+          particlePreset: 'heavy_snow',
+          rain: false,
+          lifePreset: 'wind',
+          fogOpacity: 0.42,
         ),
       IslandWeather.windy => const MoodAtmospherePreset(
           skyTop: Color(0xFF90A4AE),

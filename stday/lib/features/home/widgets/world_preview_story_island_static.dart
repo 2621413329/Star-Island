@@ -68,10 +68,6 @@ class WorldPreviewStoryIslandStatic extends ConsumerWidget {
             width: width,
             height: height,
           ),
-          StoryIslandThemeLayer(
-            categoryId: island.categoryId,
-            viewportSize: viewport,
-          ),
           Positioned(
             left: foot.dx - buildingWidth / 2,
             top: foot.dy - buildingHeight,
@@ -90,6 +86,10 @@ class WorldPreviewStoryIslandStatic extends ConsumerWidget {
                 color: Colors.white.withValues(alpha: 0.7),
               ),
             ),
+          ),
+          StoryIslandThemeLayer(
+            categoryId: island.categoryId,
+            viewportSize: viewport,
           ),
         ],
       ),

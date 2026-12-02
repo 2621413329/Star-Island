@@ -175,10 +175,6 @@ class _StoryIslandStaticDetailViewportState
                           ),
                         ),
                       ),
-                      StoryIslandThemeLayer(
-                        categoryId: widget.island.categoryId,
-                        viewportSize: islandViewport,
-                      ),
                       for (final placement in _placements)
                         _StoryIslandBuildingImage(
                           placement: placement,
@@ -186,6 +182,10 @@ class _StoryIslandStaticDetailViewportState
                               ? null
                               : () => widget.onBuildingTap!(placement.building),
                         ),
+                      StoryIslandThemeLayer(
+                        categoryId: widget.island.categoryId,
+                        viewportSize: islandViewport,
+                      ),
                       for (final character in world.characters)
                         _StoryIslandCompanionImage(
                           character: character,

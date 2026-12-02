@@ -29,14 +29,25 @@ class MomentTagChipRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final primary = catalog.isEmpty
+    var primary = catalog.isEmpty
         ? momentPrimaryCategory(moment)
         : momentCatalogPrimaryTag(moment, catalog);
-    final secondary = catalog.isEmpty
+    var secondary = catalog.isEmpty
         ? momentSecondaryTags(moment).take(maxSecondary).toList()
         : momentCatalogSecondaryTags(moment, catalog)
             .take(maxSecondary)
             .toList();
+    // 自定义标签库会拿掉「生活」，校验失败时详情页会变成完全没有标签。
+    // 已经写进日常的标签仍然要显示出来。
+    if (primary == null && secondary.isEmpty) {
+      final storedPrimary = momentPrimaryCategory(moment);
+      final storedSecondary =
+          momentSecondaryTags(moment).take(maxSecondary).toList();
+      if (storedPrimary != null || storedSecondary.isNotEmpty) {
+        primary = storedPrimary;
+        secondary = storedSecondary;
+      }
+    }
     final growth = showGrowthPoints && catalog.isNotEmpty
         ? momentGrowthPoints(moment)
             .where((point) => isKnownSecondaryTag(point, catalog))

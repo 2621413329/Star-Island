@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/audio/app_audio_controller.dart';
 import '../../core/constants/moment_limits.dart';
 import '../../core/speech/speech_note_merge.dart';
 import '../../core/voice/story_voice_recorder.dart';
 import '../../core/voice/voice_file_io_export.dart';
 import '../../data/repositories/app_repository.dart';
 import '../../design_system/pressable_feedback.dart';
+import '../../providers/app_audio_provider.dart';
 import 'widgets/speech_dictation_overlay.dart';
 
 class MomentNoteField extends ConsumerStatefulWidget {
@@ -23,6 +25,8 @@ class MomentNoteField extends ConsumerStatefulWidget {
     this.minLines = 4,
     this.maxLines = 10,
     this.enableSpeechInput = true,
+    /// 外层已贴齐键盘时传 [EdgeInsets.zero]，避免系统再把整页顶出屏幕。
+    this.scrollPadding = EdgeInsets.zero,
   });
 
   final TextEditingController controller;
@@ -32,6 +36,7 @@ class MomentNoteField extends ConsumerStatefulWidget {
   final int minLines;
   final int maxLines;
   final bool enableSpeechInput;
+  final EdgeInsets scrollPadding;
 
   @override
   ConsumerState<MomentNoteField> createState() => _MomentNoteFieldState();
@@ -43,6 +48,8 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
   bool _holdingSpeech = false;
   bool _pointerHeld = false;
   bool _transcribing = false;
+  bool _bgmHeld = false;
+  AppAudioController? _audio;
   String _baseText = '';
   int _insertStart = 0;
   int _insertEnd = 0;
@@ -56,15 +63,34 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
 
   @override
   void dispose() {
-    _recorder.dispose();
+    unawaited(_releaseBgmHold());
+    unawaited(_recorder.dispose());
     _focusNode.dispose();
     super.dispose();
   }
 
-  bool get _shouldShowListeningOverlay => _holdingSpeech || _transcribing;
+  Future<void> _holdBgm() async {
+    if (_bgmHeld) return;
+    _bgmHeld = true;
+    _audio = ref.read(appAudioControllerProvider);
+    try {
+      await _audio!.beginVoiceCapture();
+    } catch (_) {}
+  }
+
+  Future<void> _releaseBgmHold() async {
+    if (!_bgmHeld) return;
+    _bgmHeld = false;
+    final audio = _audio;
+    _audio = null;
+    try {
+      await audio?.endVoiceCapture();
+    } catch (_) {}
+  }
 
   void _prepareMicSession() {
-    _focusNode.requestFocus();
+    // 录音时不要再抢焦点。键盘弹起会把书写面板挤成空白，并让按住说话的手势丢失。
+    _focusNode.unfocus();
     final text = widget.controller.text;
     var selection = widget.controller.selection;
     if (!selection.isValid) {
@@ -106,10 +132,12 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
       return;
     }
 
+    await _holdBgm();
     try {
       await _recorder.start();
     } catch (e) {
       _holdingSpeech = false;
+      await _releaseBgmHold();
       _showSpeechMessage('无法启动录音，请检查麦克风权限后重试');
       if (mounted) setState(() {});
     }
@@ -153,6 +181,7 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
     } catch (e) {
       _showSpeechMessage('语音转文字失败，请重试');
     } finally {
+      await _releaseBgmHold();
       _transcribing = false;
       if (mounted) setState(() {});
     }
@@ -209,9 +238,18 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      clipBehavior: Clip.none,
+    final active = _holdingSpeech || _transcribing;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (active && widget.enableSpeechInput)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SpeechDictationOverlay(
+              transcribing: _transcribing,
+              onStop: _transcribing ? null : () => unawaited(_stopListening()),
+            ),
+          ),
         TextField(
           focusNode: _focusNode,
           controller: widget.controller,
@@ -221,6 +259,7 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
           maxLength: momentNoteMaxLength,
           keyboardType: TextInputType.multiline,
           textInputAction: TextInputAction.newline,
+          scrollPadding: widget.scrollPadding,
           buildCounter: (
             context, {
             required currentLength,
@@ -253,13 +292,6 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
                 widget.enableSpeechInput ? _buildSpeechSuffix(context) : null,
           ),
         ),
-        if (_shouldShowListeningOverlay && widget.enableSpeechInput)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 72,
-            child: SpeechDictationOverlay(transcribing: _transcribing),
-          ),
       ],
     );
   }
@@ -279,17 +311,16 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
     }
     final active = _holdingSpeech || _transcribing;
     return Tooltip(
-      message: active ? '松开完成语音转文字' : '按住说话',
+      message: active ? '点一下结束并转成文字' : '点一下开始说话',
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (_) {
+          if (_transcribing) return;
+          if (_holdingSpeech) {
+            unawaited(_stopListening());
+            return;
+          }
           unawaited(_startListening());
-        },
-        onPointerUp: (_) {
-          unawaited(_stopListening());
-        },
-        onPointerCancel: (_) {
-          unawaited(_stopListening());
         },
         child: SizedBox(
           width: 48,

@@ -12,8 +12,6 @@ class MoodStatsTab extends StatelessWidget {
   const MoodStatsTab({
     super.key,
     required this.palette,
-    required this.periodLabel,
-    required this.filterLabel,
     required this.moments,
     required this.categoryFilter,
     required this.showMoodFaces,
@@ -24,8 +22,6 @@ class MoodStatsTab extends StatelessWidget {
   });
 
   final MoodPalette palette;
-  final String periodLabel;
-  final String filterLabel;
   final List<DailyMomentModel> moments;
   final String? categoryFilter;
   final String? emotionFilterId;
@@ -52,22 +48,6 @@ class MoodStatsTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '$periodLabel感受 · $filterLabel',
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '共 $total 条感受记录',
-          style: const TextStyle(
-            fontSize: 13,
-            color: Color(0xFF8C7B6B),
-          ),
-        ),
-        const SizedBox(height: 16),
         if (emotionFilterId != null)
           _FilteredEmotionHighlightCard(
             palette: palette,

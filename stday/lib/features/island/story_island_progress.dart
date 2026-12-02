@@ -1,3 +1,4 @@
+import '../../core/constants/story_island_size.dart';
 import '../../data/models/story_island_models.dart';
 
 class StoryIslandLevelProgress {
@@ -18,6 +19,18 @@ class StoryIslandLevelProgress {
   final int remainToNext;
   final int? nextLevel;
   final bool isMaxLevel;
+}
+
+/// 这一级是否已经达到。写日常只涨成长值，不一定写入 unlocked_at。
+bool storyIslandLevelReached(
+  StoryIslandModel island,
+  StoryIslandProgressLevelModel level,
+) {
+  if (level.level > 0 && island.currentLevel >= level.level) return true;
+  if (level.thresholdDay > 0 && island.growthValue >= level.thresholdDay) {
+    return true;
+  }
+  return level.unlocked;
 }
 
 StoryIslandLevelProgress storyIslandLevelProgress(StoryIslandModel island) {
@@ -42,7 +55,7 @@ StoryIslandLevelProgress storyIslandLevelProgress(StoryIslandModel island) {
 
   StoryIslandProgressLevelModel? nextLocked;
   for (final level in plan) {
-    if (!level.unlocked) {
+    if (!storyIslandLevelReached(island, level)) {
       nextLocked = level;
       break;
     }
@@ -77,9 +90,13 @@ StoryIslandLevelProgress storyIslandLevelProgress(StoryIslandModel island) {
   );
 }
 
-String storyIslandNextLevelHint(StoryIslandLevelProgress progress) {
+String storyIslandNextLevelHint(
+  StoryIslandLevelProgress progress, {
+  String? sizeKind,
+}) {
   if (progress.isMaxLevel) {
-    return '全部 10 阶段建筑已解锁，成长值可持续累加';
+    final maxLevel = storyIslandMaxLevelFor(sizeKind ?? 'large');
+    return '已达满级 Lv.$maxLevel，成长值可持续累加';
   }
   final nextBuilding = progress.nextBuildingName ?? '下一建筑';
   return '距离 Lv.${progress.nextLevel} $nextBuilding 还需 ${progress.remainToNext} 成长值';
@@ -104,9 +121,10 @@ String storyIslandLevelLabel(StoryIslandModel island) {
   return 'Lv.${island.currentLevel} $building';
 }
 
-/// 详情顶栏徽章：开启且未达 Lv1 时显示 Lv.0/10。
+/// 详情顶栏徽章：开启且未达 Lv1 时显示 Lv.0/满级。
 String storyIslandHudLevelBadge(StoryIslandModel island) {
   if (!island.isOpened) return '待开启';
-  if (island.currentLevel <= 0) return 'Lv.0/10';
+  final maxLevel = storyIslandMaxLevelFor(island.sizeKind);
+  if (island.currentLevel <= 0) return 'Lv.0/$maxLevel';
   return storyIslandLevelLabel(island);
 }

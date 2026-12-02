@@ -52,10 +52,39 @@ PRIMARY_TAG_SCENE = {
 PRIMARY_LABEL_ALIASES: dict[str, tuple[str, ...]] = {
     "财务": ("财富", "理财"),
     "学习": ("学业",),
+    "健康": ("运动", "锻炼"),
+    "人际": ("社交",),
+    "工作": ("职场", "上班"),
     "情绪": ("情感",),
     "特殊事件": ("重要事件",),
     "创作": ("创造",),
 }
+
+# 正文里常出现、但不在二级标签全文里的说法。只用来把「生活」兜底拉回具体分类。
+PRIMARY_NOTE_HINTS: dict[str, tuple[str, ...]] = {
+    "工作": ("开会", "上班", "职场"),
+    "学习": ("上课", "复习", "刷题"),
+    "健康": ("锻炼", "失眠"),
+    "人际": ("朋友", "家人"),
+    "财务": ("花钱", "工资"),
+    "创作": ("画画", "写字"),
+}
+
+# 口语对照到库里已经有的二级标签。不往数据库加新标签。
+SECONDARY_PHRASES: dict[str, tuple[str, ...]] = {
+    "美食": ("吃饭", "早餐", "午餐", "晚餐", "夜宵", "汉堡", "炸鸡", "烧烤"),
+    "健身": ("羽毛球", "篮球", "足球", "锻炼"),
+    "跑步": ("晨跑", "夜跑"),
+    "睡眠": ("失眠", "熬夜"),
+    "购物": ("逛街",),
+    "消费": ("花钱", "块钱"),
+    "上班": ("开会",),
+    "课程学习": ("上课", "听课", "实验"),
+    "阅读": ("看书", "读书"),
+}
+
+# 模型拿不准时最常塞进来的空标签。正文对上了更具体的标签就去掉它们。
+GENERIC_LIFE_TAGS = frozenset({"日常", "记录", "休闲"})
 
 ANALYSIS_PROMPT = """你是成长记录平台的分类助手。根据用户今天写下的一段故事，自动分类并提取成长关键词。
 只输出 JSON，不要 Markdown。字段：
@@ -65,7 +94,8 @@ ANALYSIS_PROMPT = """你是成长记录平台的分类助手。根据用户今�
 - growth_points: 成长关键词数组（1~3 个，如 坚持、执行力、沟通）
 
 说法对照：财富、理财归入财务；学业归入学习；情感归入情绪；重要事件归入特殊事件；创造归入创作。
-正文明显在说某一类时，不要因为拿不准就选「生活」。
+口语也要用列表里的原词：羽毛球、篮球归入健身；吃饭、汉堡、炸鸡、烧烤归入美食；上课、实验归入课程学习；花钱归入消费。
+正文明显在说某一类时，不要因为拿不准就选「生活」，也不要拿「休闲」「日常」「记录」凑数。
 
 一级与二级标签列表：
 {tag_catalog}
@@ -227,10 +257,20 @@ class MomentAnalysisService:
         strong_words = [label, *PRIMARY_LABEL_ALIASES.get(label, ())]
         strong = sum(note.count(word) for word in strong_words if len(word) >= 2)
         weak = 0
-        for word in catalog.secondary_by_primary.get(label, set()):
-            if len(word) < 2 or word in strong_words:
+        seen = set(strong_words)
+        for word in (
+            *catalog.secondary_by_primary.get(label, set()),
+            *PRIMARY_NOTE_HINTS.get(label, ()),
+        ):
+            if len(word) < 2 or word in seen:
                 continue
+            seen.add(word)
             weak += note.count(word)
+            for phrase in SECONDARY_PHRASES.get(word, ()):
+                if len(phrase) < 2 or phrase in seen:
+                    continue
+                seen.add(phrase)
+                weak += note.count(phrase)
         return strong, weak
 
     def _best_keyword(
@@ -270,9 +310,47 @@ class MomentAnalysisService:
             generic_miss = primary == "生活" and hinted != "生活"
             if repeated_name or generic_miss:
                 primary = hinted
-        if primary == result.primary_tag:
+        note_labels = self._secondaries_in_note(note, primary, catalog)
+        if primary == result.primary_tag and not note_labels:
             return result
-        return self._retarget_primary(result, primary, note, catalog)
+        updated = (
+            result
+            if primary == result.primary_tag
+            else self._retarget_primary(result, primary, note, catalog)
+        )
+        allowed = catalog.secondary_by_primary.get(primary, set())
+        secondary = [label for label in updated.secondary_tags if label in allowed]
+        for label in note_labels:
+            if label not in secondary:
+                secondary.append(label)
+        specific = [label for label in secondary if label not in GENERIC_LIFE_TAGS]
+        if specific:
+            secondary = specific + [
+                label
+                for label in secondary
+                if label in GENERIC_LIFE_TAGS and label in note
+            ]
+        if primary == result.primary_tag and secondary == list(result.secondary_tags):
+            return result
+        return updated.model_copy(
+            update={
+                "primary_tag": primary,
+                "secondary_tags": secondary[:3],
+            }
+        )
+
+    def _secondaries_in_note(
+        self, note: str, primary: str, catalog: _TagCatalog
+    ) -> list[str]:
+        allowed = catalog.secondary_by_primary.get(primary, set())
+        found: list[str] = []
+        for label in sorted(allowed):
+            phrases = SECONDARY_PHRASES.get(label, ())
+            if (len(label) >= 2 and label in note) or any(
+                len(phrase) >= 2 and phrase in note for phrase in phrases
+            ):
+                found.append(label)
+        return found
 
     def _retarget_primary(
         self,
@@ -284,10 +362,12 @@ class MomentAnalysisService:
         allowed = catalog.secondary_by_primary.get(primary, set())
         secondary = [label for label in result.secondary_tags if label in allowed]
         for label in sorted(allowed):
-            if label in note and label not in secondary:
+            phrases = SECONDARY_PHRASES.get(label, ())
+            mentioned = label in note or any(
+                len(phrase) >= 2 and phrase in note for phrase in phrases
+            )
+            if mentioned and label not in secondary:
                 secondary.append(label)
-        if not secondary and allowed:
-            secondary.append(sorted(allowed)[0])
         growth_points = [
             label
             for label in result.growth_points
@@ -301,23 +381,87 @@ class MomentAnalysisService:
             }
         )
 
-    def _normalize(self, data: dict, catalog: _TagCatalog) -> MomentAnalysisResult:
-        raw_primary = str(data.get("primary_tag") or "").strip()
-        primary = self._canonicalize_primary(raw_primary, catalog) or raw_primary
+    def _clean_label(self, value: object) -> str:
+        text = str(value or "").strip().strip("\"'“”「」")
+        return text.rstrip("。．.，,、；;：: ")
+
+    def _iter_raw_labels(self, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            parts = re.split(r"[、,，/|]+", value)
+            return [label for part in parts if (label := self._clean_label(part))]
+        if isinstance(value, list):
+            labels: list[str] = []
+            for item in value:
+                labels.extend(self._iter_raw_labels(item))
+            return labels
+        label = self._clean_label(value)
+        return [label] if label else []
+
+    def _primary_for_secondary(self, label: str, catalog: _TagCatalog) -> str | None:
+        if not label:
+            return None
+        matches = [
+            primary
+            for primary, labels in catalog.secondary_by_primary.items()
+            if label in labels
+        ]
+        if not matches:
+            return None
+        specific = [primary for primary in matches if primary != "生活"]
+        return sorted(specific or matches)[0]
+
+    def _choose_primary(
+        self,
+        raw_primary: str,
+        raw_secondaries: list[str],
+        catalog: _TagCatalog,
+    ) -> tuple[str, list[str]]:
+        """模型常把二级标签写成一级。先找回它所属的分类，再保留这个二级标签。"""
+        extras = list(raw_secondaries)
+        primary = self._canonicalize_primary(raw_primary, catalog)
+        if primary is None:
+            owner = self._primary_for_secondary(raw_primary, catalog)
+            if owner:
+                primary = owner
+        if (
+            raw_primary
+            and raw_primary != primary
+            and self._primary_for_secondary(raw_primary, catalog)
+            and raw_primary not in extras
+        ):
+            extras.insert(0, raw_primary)
+
+        specific_owners: list[str] = []
+        for label in extras:
+            owner = self._primary_for_secondary(label, catalog)
+            if owner and owner != "生活":
+                specific_owners.append(owner)
+        if primary in (None, "生活") and specific_owners:
+            counts: dict[str, int] = {}
+            for owner in specific_owners:
+                counts[owner] = counts.get(owner, 0) + 1
+            primary = max(sorted(counts), key=lambda label: counts[label])
+
         if primary not in catalog.primary_labels:
             primary = "生活" if "生活" in catalog.primary_labels else next(
-                iter(sorted(catalog.primary_labels)), "生活"
+                iter(sorted(catalog.primary_labels)), raw_primary or "生活"
             )
+        return primary, extras
+
+    def _normalize(self, data: dict, catalog: _TagCatalog) -> MomentAnalysisResult:
+        raw_primary = self._clean_label(data.get("primary_tag"))
+        raw_secondaries = self._iter_raw_labels(data.get("secondary_tags"))
+        primary, raw_secondaries = self._choose_primary(
+            raw_primary, raw_secondaries, catalog
+        )
 
         allowed = catalog.secondary_by_primary.get(primary, set())
         secondary: list[str] = []
-        for item in data.get("secondary_tags") or []:
-            label = str(item).strip()
+        for label in raw_secondaries:
             if label in allowed and label not in secondary:
                 secondary.append(label)
-        if not secondary and allowed:
-            secondary.append(sorted(allowed)[0])
-
         emotion = str(data.get("emotion") or "平静").strip() or "平静"
         growth_points = self._sanitize_growth_points(
             [
@@ -342,11 +486,9 @@ class MomentAnalysisService:
     def _fallback(
         self, primary: str, catalog: _TagCatalog, *, emotion: str = "平静"
     ) -> MomentAnalysisResult:
-        allowed = catalog.secondary_by_primary.get(primary, set())
-        secondary = [sorted(allowed)[0]] if allowed else []
         return MomentAnalysisResult(
             primary_tag=primary if primary in catalog.primary_labels else "生活",
-            secondary_tags=secondary,
+            secondary_tags=[],
             emotion=emotion,
             growth_points=[],
             legacy_emotion_tag=AI_EMOTION_TO_LEGACY.get(emotion, "calm"),

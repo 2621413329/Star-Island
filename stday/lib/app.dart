@@ -5,10 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/l10n/l10n_extension.dart';
 import 'core/l10n/locale_controller.dart';
 import 'core/theme/mood_theme.dart';
-import 'design_system/app_startup_splash.dart';
 import 'design_system/adaptive_viewport.dart';
 import 'providers/app_providers.dart';
-import 'providers/bootstrap_provider.dart';
 import 'router/app_router.dart';
 
 class StdayApp extends ConsumerWidget {
@@ -49,18 +47,11 @@ class StdayApp extends ConsumerWidget {
       routerConfig: router,
       builder: (context, child) {
         final mq = MediaQuery.of(context);
-        final settled = ref.watch(startupSettledProvider);
         return MediaQuery(
           data: mq.copyWith(
             textScaler: mq.textScaler.clamp(maxScaleFactor: 1.25),
           ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AdaptiveViewport(child: child ?? const SizedBox.shrink()),
-              if (!settled) const AppStartupSplash(),
-            ],
-          ),
+          child: AdaptiveViewport(child: child ?? const SizedBox.shrink()),
         );
       },
     );

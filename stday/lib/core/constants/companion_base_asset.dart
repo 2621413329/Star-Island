@@ -94,6 +94,37 @@ List<String> companionBaseAssetCandidates({
   return paths.toSet().toList();
 }
 
+/// 心情动作帧目录：`{gender}_{感受拼音 id}_{帧}.png`，从 0 连续编号。
+const companionMotionAssetDir = 'assets/images/companion/motion';
+
+/// 一套心情动作最多读取的帧数。文件必须从 0 连续编号，缺一帧即停。
+const companionMotionFrameLimit = 12;
+
+/// 每套心情动作的播放速度。原地循环，按时间取帧。
+double companionMotionFps(String? moodId) {
+  return switch (companionBaseAssetId(moodId)) {
+    'kai_xin' => 6,
+    'ping_jing' => 2.5,
+    'jiao_lv' => 6,
+    'ya_li' => 4,
+    'xing_fen' => 7,
+    'gan_dong' => 3,
+    'shi_luo' => 2.5,
+    'fen_nu' => 6,
+    _ => 4,
+  };
+}
+
+String companionMotionAssetPath({
+  required String? gender,
+  required String? moodId,
+  required int frame,
+}) {
+  final prefix = _normalizedCompanionGender(gender);
+  final id = companionBaseAssetId(moodId);
+  return '$companionMotionAssetDir/${prefix}_${id}_$frame.png';
+}
+
 /// Flame `game.images.load` 使用的相对路径（去掉 `assets/images/` 前缀）。
 String companionBaseFlameAssetPath({
   required String? gender,

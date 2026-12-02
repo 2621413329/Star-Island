@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/layout/app_layout.dart';
 import '../../../core/theme/app_fonts.dart';
 import '../../../core/utils/story_island_names.dart';
+import '../../../core/weather/weather_display.dart';
 import '../../../design_system/home_theme.dart';
 import '../../../providers/app_providers.dart';
+import '../../../providers/island_weather_provider.dart';
 import '../../../world/island/island_body_ready_scope.dart';
 import '../../../world/preview/world_island_layout.dart';
 import '../../../world/preview/world_island_visual.dart';
@@ -99,7 +101,10 @@ class WorldPreview extends StatelessWidget {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(HomeTheme.cardRadius),
-                  child: _WorldPreviewBackdropHost(size: size),
+                  child: _WorldPreviewBackdropHost(
+                    size: size,
+                    paused: enginePaused,
+                  ),
                 ),
                 for (final layout in WorldIslandLayout.sortedByDepth())
                   if (layout.slotId != WorldIslandLayout.mainSlotId)
@@ -123,19 +128,48 @@ class WorldPreview extends StatelessWidget {
   }
 }
 
-class _WorldPreviewBackdropHost extends StatelessWidget {
-  const _WorldPreviewBackdropHost({required this.size});
+class _WorldPreviewBackdropHost extends ConsumerStatefulWidget {
+  const _WorldPreviewBackdropHost({
+    required this.size,
+    required this.paused,
+  });
 
   final Size size;
+  final bool paused;
+
+  @override
+  ConsumerState<_WorldPreviewBackdropHost> createState() =>
+      _WorldPreviewBackdropHostState();
+}
+
+class _WorldPreviewBackdropHostState
+    extends ConsumerState<_WorldPreviewBackdropHost> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      scheduleDeferredIslandWeatherFetch(ref);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final weather = ref.watch(islandWeatherProvider).valueOrNull;
+    final isDay = weather?.isDay ?? _localIsDay(DateTime.now());
     return WorldPreviewBackdrop(
-      phase: 0,
-      size: size,
-      quality: WorldPreviewQuality.low,
+      size: widget.size,
+      quality: WorldPreviewQuality.balanced,
+      weather: islandWeatherKind(weather),
+      isDay: isDay,
+      paused: widget.paused,
     );
   }
+}
+
+bool _localIsDay(DateTime now) {
+  final hour = now.hour;
+  return hour >= 6 && hour < 19;
 }
 
 class _MainIslandNode extends ConsumerWidget {

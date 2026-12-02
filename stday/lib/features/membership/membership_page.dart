@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
+import '../../core/api/api_client.dart';
 import '../../core/audio/app_audio_assets.dart';
 import '../../core/legal/legal_documents.dart';
 import '../../core/membership/iap_product_ids.dart';
@@ -192,6 +194,8 @@ class _MembershipPageState extends ConsumerState<MembershipPage> {
                         child: Text(iap.restoring ? '恢复中…' : '恢复购买'),
                       ),
                     ),
+                    if (defaultTargetPlatform == TargetPlatform.android)
+                      _ActivationCodeCard(palette: palette),
                     _LegalLinksRow(palette: palette),
                   ],
                 ),
@@ -620,6 +624,100 @@ class _SubscriptionPlanButton extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActivationCodeCard extends ConsumerStatefulWidget {
+  const _ActivationCodeCard({required this.palette});
+
+  final MoodPalette palette;
+
+  @override
+  ConsumerState<_ActivationCodeCard> createState() =>
+      _ActivationCodeCardState();
+}
+
+class _ActivationCodeCardState extends ConsumerState<_ActivationCodeCard> {
+  final _controller = TextEditingController();
+  var _submitting = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _redeem() async {
+    final code = _controller.text.trim();
+    if (code.isEmpty || _submitting) return;
+    setState(() => _submitting = true);
+    try {
+      await ref.read(memberProvider.notifier).redeemActivationCode(code);
+      if (!mounted) return;
+      _controller.clear();
+      unawaited(
+        ref.read(appAudioControllerProvider).playSfx(AppSfx.vipSuccess),
+      );
+      AppFeedback.showWeak(context, '激活成功');
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      AppFeedback.showWeak(context, error.message);
+    } catch (_) {
+      if (!mounted) return;
+      AppFeedback.showWeak(context, '激活失败，请稍后重试');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: IslandGlassCard(
+        palette: palette,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '激活码',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: palette.primary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _controller,
+                enabled: !_submitting,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _redeem(),
+                decoration: InputDecoration(
+                  hintText: '输入激活码',
+                  filled: true,
+                  fillColor: palette.primaryContainer.withValues(alpha: 0.45),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _submitting ? null : _redeem,
+                  child: Text(_submitting ? '激活中…' : '激活'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

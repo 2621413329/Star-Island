@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/companion_roles.dart';
 import '../../core/constants/emotion_catalog.dart';
 import '../../core/utils/moment_tags.dart';
+import '../../core/utils/summary_letter_progress.dart';
 import '../../data/models/growth_tag_models.dart';
 import '../../data/models/profile_models.dart';
 import '../../providers/growth_tag_provider.dart';
@@ -14,6 +16,7 @@ import '../../design_system/island_decorations.dart';
 import '../../design_system/mood_face_icon.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/mood_status_provider.dart';
+import '../../providers/summary_letter_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../core/membership/vip_guard.dart';
 import '../shared/widgets/mood_companion_loading.dart';
@@ -76,63 +79,140 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
         final gender = companion.gender;
         final isVip = ref.watch(isVipProvider);
         ref.watch(memberProvider);
-        final summaryAsync = ref.watch(
-          moodPeriodSummaryProvider(
-            MoodSummaryKey(
-              period: selectedPeriod,
-              categoryFilter: categoryFilter,
-            ),
-          ),
-        );
-        final summary = summaryAsync.valueOrNull;
-        final useServerStats =
-            view.isPaginated && summary != null && summary.totalMoments > 0;
-        final counts = useServerStats
-            ? summary.moodCounts
-            : moodCountsForMoments(
-                moments,
-                categoryLabel: categoryFilter,
-                emotionFilterId: emotionFilter,
-              );
-        final total = useServerStats
-            ? summary.totalMoments
-            : moodTotalForFilter(
-                moments,
-                categoryLabel: categoryFilter,
-                emotionFilterId: emotionFilter,
-              );
-        final dominantId = useServerStats && summary.dominantMood != null
-            ? normalizeEmotionId(summary.dominantMood)
-            : dominantMoodId(counts);
-        final dominant = dominantId != null ? emotionById(dominantId) : null;
-        final displayEmotion =
-            emotionFilter != null ? emotionById(emotionFilter) : dominant;
-        final filteredMoments = view.isPaginated
-            ? moments
-            : moments.where((m) {
-                if (categoryFilter != null &&
-                    !momentMatchesCategory(m, categoryFilter)) {
-                  return false;
-                }
-                if (emotionFilter != null &&
-                    effectiveEmotionIdForMoment(m) != emotionFilter) {
-                  return false;
-                }
-                return true;
-              }).toList();
-        final tagCatalog =
-            ref.watch(growthTagCatalogProvider).valueOrNull ?? const [];
-        final tagStatsKey = MoodSummaryKey(
+        final summaryKey = MoodSummaryKey(
           period: selectedPeriod,
           categoryFilter: categoryFilter,
         );
-        final tagStatsMomentsAsync = isVip
-            ? ref.watch(moodStatusAllMomentsProvider(tagStatsKey))
-            : const AsyncValue<List<DailyMomentModel>>.data([]);
-        final tagStatsMoments = isVip
-            ? (tagStatsMomentsAsync.valueOrNull ??
-                (view.isPaginated ? const <DailyMomentModel>[] : moments))
-            : const <DailyMomentModel>[];
+        final isLongSummary = selectedPeriod == MoodStatusPeriod.month ||
+            selectedPeriod == MoodStatusPeriod.year;
+        final letterKey = MoodSummaryKey(
+          period: selectedPeriod,
+          categoryFilter: isLongSummary ? null : categoryFilter,
+        );
+        final summaryRequested =
+            ref.watch(moodSummaryRequestedProvider(letterKey));
+        final summaryAsync = summaryRequested
+            ? ref.watch(moodPeriodSummaryProvider(letterKey))
+            : null;
+        final progressKey = MoodSummaryKey(period: selectedPeriod);
+        final progressAsync = isLongSummary
+            ? ref.watch(moodStatusAllMomentsProvider(progressKey))
+            : null;
+        final progressMoments = isLongSummary
+            ? (progressAsync?.valueOrNull ?? const <DailyMomentModel>[])
+            : moments;
+        final progressLoading = isLongSummary &&
+            progressAsync != null &&
+            progressAsync.valueOrNull == null &&
+            !progressAsync.hasError;
+        final profile = ref.watch(profileProvider).valueOrNull;
+        final now = DateTime.now();
+        final unlock = evaluateSummaryUnlock(
+          period: selectedPeriod,
+          momentDates: progressMoments.map((moment) => moment.momentDate),
+          now: now,
+          registeredAt: profile?.createdAt,
+          companionName: CompanionRoles.nameFor(companion.resolvedRoleId),
+        );
+        final letterBox = ref.watch(summaryLetterBoxProvider);
+        final scopeKey = summaryLetterScopeKey(selectedPeriod, now);
+        final savedLetter = profile == null
+            ? null
+            : letterBox.valueOrNull?[summaryLetterSlot(
+                profile.userId,
+                selectedPeriod.apiValue,
+                scopeKey,
+              )];
+        final canRewrite = savedLetter != null &&
+            !progressLoading &&
+            summaryLetterCanRewrite(
+              period: selectedPeriod.apiValue,
+              diaryDays: unlock.diaryDays,
+              diaryDaysAtWrite: savedLetter.diaryDaysAtWrite,
+            );
+        final needsAllMoments =
+            view.isPaginated && (isVip || emotionFilter != null);
+        final allMomentsAsync = needsAllMoments
+            ? ref.watch(moodStatusAllMomentsProvider(summaryKey))
+            : null;
+        final allMoments = allMomentsAsync?.valueOrNull;
+        final allMomentsLoading = needsAllMoments &&
+            allMoments == null &&
+            (allMomentsAsync?.isLoading ?? true);
+        final countSource = needsAllMoments
+            ? (allMoments ?? const <DailyMomentModel>[])
+            : moments;
+        final counts = moodCountsForMoments(
+          countSource,
+          categoryLabel: needsAllMoments ? null : categoryFilter,
+          emotionFilterId: emotionFilter,
+        );
+        final emotionScoped = emotionFilter == null
+            ? null
+            : _momentsMatchingEmotion(
+                view.isPaginated ? (allMoments ?? const []) : moments,
+                emotionFilter,
+              );
+        final total = !view.isPaginated
+            ? moodTotalForFilter(
+                moments,
+                categoryLabel: categoryFilter,
+                emotionFilterId: emotionFilter,
+              )
+            : emotionFilter != null
+                ? (allMoments == null ? 0 : emotionScoped!.length)
+                : view.total;
+        final dominantId = dominantMoodId(counts);
+        final dominant = dominantId != null ? emotionById(dominantId) : null;
+        final displayEmotion =
+            emotionFilter != null ? emotionById(emotionFilter) : dominant;
+        final List<DailyMomentModel> filteredMoments;
+        final int listTotal;
+        final int listPages;
+        final bool listPaginated;
+        if (!view.isPaginated) {
+          filteredMoments = moments.where((m) {
+            if (categoryFilter != null &&
+                !momentMatchesCategory(m, categoryFilter)) {
+              return false;
+            }
+            if (emotionFilter != null &&
+                effectiveEmotionIdForMoment(m) != emotionFilter) {
+              return false;
+            }
+            return true;
+          }).toList();
+          listTotal = filteredMoments.length;
+          listPages = 1;
+          listPaginated = false;
+        } else if (emotionFilter != null) {
+          final scoped = emotionScoped ?? const <DailyMomentModel>[];
+          listTotal = allMoments == null ? 0 : scoped.length;
+          listPages =
+              listTotal <= 0 ? 1 : (listTotal / moodStatusPageSize).ceil();
+          filteredMoments = _pageOf(
+            scoped,
+            view.page,
+            moodStatusPageSize,
+          );
+          listPaginated = true;
+        } else {
+          filteredMoments = moments;
+          listTotal = view.total;
+          listPages = view.totalPages;
+          listPaginated = true;
+        }
+        final tagCatalog =
+            ref.watch(growthTagCatalogProvider).valueOrNull ?? const [];
+        final tagBase = view.isPaginated
+            ? (allMoments ?? const <DailyMomentModel>[])
+            : moments;
+        final tagStatsMoments = !isVip
+            ? const <DailyMomentModel>[]
+            : emotionFilter == null
+                ? tagBase
+                : _momentsMatchingEmotion(tagBase, emotionFilter);
+        final tagStatsLoading = isVip && view.isPaginated && allMomentsLoading;
         final filterLabel = _buildFilterLabel(
           categoryFilter: categoryFilter,
           emotionFilter: emotionFilter,
@@ -193,24 +273,6 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
                           selectedLabel: categoryFilter,
                           onSelected: _selectCategory,
                         ),
-                        const SizedBox(height: 14),
-                        MoodSummarySection(
-                          palette: palette,
-                          period: selectedPeriod,
-                          summaryAsync: summaryAsync,
-                          locked: !isVip,
-                          onRetry: () {
-                            final key = MoodSummaryKey(
-                              period: selectedPeriod,
-                              categoryFilter: categoryFilter,
-                            );
-                            final attempt =
-                                ref.read(moodSummaryAttemptProvider(key));
-                            ref
-                                .read(moodSummaryAttemptProvider(key).notifier)
-                                .state = attempt >= 2 ? 2 : attempt + 1;
-                          },
-                        ),
                         const SizedBox(height: 12),
                         Text(
                           '感受筛选',
@@ -233,12 +295,89 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
                           palette: palette,
                           dominant: displayEmotion,
                           total: total,
+                          periodLabel: periodLabel,
+                          categoryLabel: categoryFilter,
+                          emotionLabel: emotionFilter == null
+                              ? null
+                              : emotionLabel(emotionFilter),
                           filterLabel: filterLabel,
                           hasCategoryFilter:
                               categoryFilter != null || emotionFilter != null,
                           gender: gender,
                           summaryTitle: view.summaryTitle,
                           showMoodFace: displayEmotion != null,
+                        ),
+                        const SizedBox(height: 14),
+                        if (summaryRequested && isLongSummary)
+                          SummaryLetterPersist(
+                            summaryKey: letterKey,
+                            userId: profile?.userId,
+                            period: selectedPeriod.apiValue,
+                            scopeKey: scopeKey,
+                            diaryDays: unlock.diaryDays,
+                            activeMonths: unlock.activeMonths,
+                            progressReady: !progressLoading,
+                          ),
+                        MoodSummarySection(
+                          palette: palette,
+                          period: selectedPeriod,
+                          companion: companion,
+                          unlock: unlock,
+                          diaryLines: _diaryLines(
+                            isLongSummary
+                                ? progressMoments
+                                : (allMoments ?? moments),
+                          ),
+                          summaryAsync: summaryAsync,
+                          requested: summaryRequested,
+                          locked: !isVip,
+                          progressLoading: progressLoading,
+                          letterBoxLoading: isLongSummary &&
+                              letterBox.isLoading &&
+                              letterBox.valueOrNull == null,
+                          savedLetter: savedLetter,
+                          canRewrite: canRewrite,
+                          onGenerate: () {
+                            ref
+                                .read(
+                                  moodSummaryRequestedProvider(letterKey)
+                                      .notifier,
+                                )
+                                .state = true;
+                          },
+                          onRetry: () {
+                            final attempt =
+                                ref.read(moodSummaryAttemptProvider(letterKey));
+                            ref
+                                .read(
+                                  moodSummaryAttemptProvider(letterKey)
+                                      .notifier,
+                                )
+                                .state = attempt >= 2 ? 2 : attempt + 1;
+                            ref
+                                .read(
+                                  moodSummaryRequestedProvider(letterKey)
+                                      .notifier,
+                                )
+                                .state = true;
+                          },
+                          onRewrite: () {
+                            final generation = ref.read(
+                              moodSummaryGenerationProvider(letterKey),
+                            );
+                            ref
+                                .read(
+                                  moodSummaryGenerationProvider(letterKey)
+                                      .notifier,
+                                )
+                                .state = generation + 1;
+                            ref
+                                .read(
+                                  moodSummaryRequestedProvider(letterKey)
+                                      .notifier,
+                                )
+                                .state = true;
+                          },
                         ),
                         const SizedBox(height: 16),
                         MoodStatusSectionTabBar(
@@ -254,51 +393,47 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
                           switchInCurve: Curves.easeOutCubic,
                           switchOutCurve: Curves.easeInCubic,
                           child: switch (sectionTabs[safeTabIndex].id) {
-                            'overview' => MoodOverviewTab(
-                                key: ValueKey(
-                                  'overview-$filterLabel-${view.period}-${view.page}',
-                                ),
-                                palette: palette,
-                                periodLabel: periodLabel,
-                                filterLabel: filterLabel,
-                                moments: filteredMoments,
-                                period: view.period,
-                                companion: companion,
-                                categoryFilter: categoryFilter,
-                                total: view.total,
-                                page: view.page,
-                                totalPages: view.totalPages,
-                                isPaginated: view.isPaginated,
-                                onPageSelected: (p) => ref
-                                    .read(moodStatusViewProvider.notifier)
-                                    .goToPage(p),
-                              ),
+                            'overview' =>
+                              allMomentsLoading && emotionFilter != null
+                                  ? const _SectionLoading(message: '正在按感受整理…')
+                                  : MoodOverviewTab(
+                                      key: ValueKey(
+                                        'overview-$filterLabel-${view.period}-${view.page}',
+                                      ),
+                                      palette: palette,
+                                      moments: filteredMoments,
+                                      companion: companion,
+                                      total: listTotal,
+                                      page: view.page,
+                                      totalPages: listPages,
+                                      isPaginated: listPaginated,
+                                      onPageSelected: (p) => ref
+                                          .read(moodStatusViewProvider.notifier)
+                                          .goToPage(p),
+                                    ),
                             'stats' => VipFeatureMask(
                                 locked: !isVip,
                                 message: '开通 VIP 查看心情统计',
                                 child: isVip
-                                    ? MoodStatsTab(
-                                        key: ValueKey(
-                                          'stats-$filterLabel-${view.period}',
-                                        ),
-                                        palette: palette,
-                                        periodLabel: periodLabel,
-                                        filterLabel: filterLabel,
-                                        moments: moments,
-                                        categoryFilter: categoryFilter,
-                                        emotionFilterId: emotionFilter,
-                                        gender: gender,
-                                        showMoodFaces: true,
-                                        moodCountsOverride: useServerStats
-                                            ? summary.moodCounts
-                                            : null,
-                                        totalOverride: useServerStats
-                                            ? summary.totalMoments
-                                            : null,
-                                      )
+                                    ? allMomentsLoading
+                                        ? const _SectionLoading(
+                                            message: '正在统计心情…',
+                                          )
+                                        : MoodStatsTab(
+                                            key: ValueKey(
+                                              'stats-$filterLabel-${view.period}',
+                                            ),
+                                            palette: palette,
+                                            moments: countSource,
+                                            categoryFilter: needsAllMoments
+                                                ? null
+                                                : categoryFilter,
+                                            emotionFilterId: emotionFilter,
+                                            gender: gender,
+                                            showMoodFaces: true,
+                                          )
                                     : _LockedMoodStatsPreview(
                                         palette: palette,
-                                        periodLabel: periodLabel,
                                       ),
                               ),
                             _ => VipFeatureMask(
@@ -315,12 +450,10 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
                                         moments: tagStatsMoments,
                                         categoryFilter: categoryFilter,
                                         catalog: tagCatalog,
-                                        loading: view.isPaginated &&
-                                            tagStatsMomentsAsync.isLoading,
+                                        loading: tagStatsLoading,
                                       )
                                     : _LockedTagStatsPreview(
                                         palette: palette,
-                                        periodLabel: periodLabel,
                                       ),
                               ),
                           },
@@ -337,6 +470,98 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
       },
     );
   }
+}
+
+class _SectionLoading extends StatelessWidget {
+  const _SectionLoading({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            message,
+            style: const TextStyle(fontSize: 13, color: Color(0xFF8C7B6B)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterConditionChip extends StatelessWidget {
+  const _FilterConditionChip({
+    required this.palette,
+    required this.label,
+  });
+
+  final MoodPalette palette;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: palette.primaryContainer.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.accent.withValues(alpha: 0.18)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: palette.accent,
+        ),
+      ),
+    );
+  }
+}
+
+List<String> _diaryLines(List<DailyMomentModel> moments) {
+  final lines = <String>[];
+  final sorted = [...moments]
+    ..sort((a, b) => b.momentDate.compareTo(a.momentDate));
+  for (final moment in sorted) {
+    final text = (moment.note ?? moment.speechText ?? '').trim();
+    if (text.isEmpty) continue;
+    final snippet = text.length <= 42 ? text : '${text.substring(0, 42)}…';
+    lines.add('${moment.momentDate.month}月${moment.momentDate.day}日  $snippet');
+    if (lines.length >= 12) break;
+  }
+  return lines;
+}
+
+List<DailyMomentModel> _momentsMatchingEmotion(
+  List<DailyMomentModel> moments,
+  String emotionFilter,
+) {
+  return moments
+      .where((m) => effectiveEmotionIdForMoment(m) == emotionFilter)
+      .toList();
+}
+
+List<DailyMomentModel> _pageOf(
+  List<DailyMomentModel> items,
+  int page,
+  int pageSize,
+) {
+  if (items.isEmpty || pageSize <= 0) return const [];
+  final start = (page - 1) * pageSize;
+  if (start >= items.length || start < 0) return const [];
+  final end = start + pageSize;
+  return items.sublist(start, end > items.length ? items.length : end);
 }
 
 String _buildFilterLabel({
@@ -466,6 +691,9 @@ class _DaySummaryCard extends StatelessWidget {
     required this.palette,
     required this.dominant,
     required this.total,
+    required this.periodLabel,
+    required this.categoryLabel,
+    required this.emotionLabel,
     required this.filterLabel,
     required this.hasCategoryFilter,
     required this.summaryTitle,
@@ -476,6 +704,9 @@ class _DaySummaryCard extends StatelessWidget {
   final MoodPalette palette;
   final EmotionDefinition? dominant;
   final int total;
+  final String periodLabel;
+  final String? categoryLabel;
+  final String? emotionLabel;
   final String filterLabel;
   final bool hasCategoryFilter;
   final String summaryTitle;
@@ -497,6 +728,27 @@ class _DaySummaryCard extends StatelessWidget {
               fontWeight: FontWeight.w700,
               color: palette.accent,
             ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _FilterConditionChip(
+                palette: palette,
+                label: periodLabel,
+              ),
+              if (categoryLabel != null)
+                _FilterConditionChip(
+                  palette: palette,
+                  label: categoryLabel!,
+                ),
+              if (emotionLabel != null)
+                _FilterConditionChip(
+                  palette: palette,
+                  label: emotionLabel!,
+                ),
+            ],
           ),
           const SizedBox(height: 12),
           if (dominant != null)
@@ -617,11 +869,9 @@ class _DaySummaryCard extends StatelessWidget {
 class _LockedMoodStatsPreview extends StatelessWidget {
   const _LockedMoodStatsPreview({
     required this.palette,
-    required this.periodLabel,
   });
 
   final MoodPalette palette;
-  final String periodLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -633,19 +883,6 @@ class _LockedMoodStatsPreview extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '$periodLabel感受 · 全部标签',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '共 12 条感受记录',
-            style: TextStyle(
-              fontSize: 13,
-              color: palette.primary.withValues(alpha: 0.55),
-            ),
-          ),
-          const SizedBox(height: 16),
           for (var i = 0; i < demo.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -697,11 +934,9 @@ class _LockedMoodStatsPreview extends StatelessWidget {
 class _LockedTagStatsPreview extends StatelessWidget {
   const _LockedTagStatsPreview({
     required this.palette,
-    required this.periodLabel,
   });
 
   final MoodPalette palette;
-  final String periodLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -710,19 +945,6 @@ class _LockedTagStatsPreview extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '$periodLabel一级标签 · 全部标签',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '共记录 18 次 · 6 种标签',
-          style: TextStyle(
-            fontSize: 13,
-            color: palette.primary.withValues(alpha: 0.55),
-          ),
-        ),
-        const SizedBox(height: 16),
         IslandGlassCard(
           palette: palette,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),

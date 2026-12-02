@@ -73,24 +73,35 @@ class _EditMomentTagsPageState extends ConsumerState<EditMomentTagsPage> {
   }
 
   void _ensureEditableCatalog(List<GrowthTagCategoryModel> catalog) {
-    _editableCatalog ??= _visibleCatalog(catalog);
-    if (_primary == '生活') {
-      GrowthTagCategoryModel? match;
-      for (final category
-          in _editableCatalog ?? const <GrowthTagCategoryModel>[]) {
-        if (category.tags.any((tag) => _secondary.contains(tag.label))) {
-          match = category;
-          break;
-        }
-      }
-      final selected = match;
-      _primary = selected?.label;
-      if (selected != null) {
-        _secondary.removeWhere(
-          (tag) => !selected.tags.any((candidate) => candidate.label == tag),
-        );
+    if (_editableCatalog != null) return;
+    final visible = _visibleCatalog(catalog);
+    if (_primary != '生活') {
+      _editableCatalog = visible;
+      return;
+    }
+    GrowthTagCategoryModel? match;
+    for (final category in visible) {
+      if (category.tags.any((tag) => _secondary.contains(tag.label))) {
+        match = category;
+        break;
       }
     }
+    final selected = match;
+    if (selected != null) {
+      _primary = selected.label;
+      _secondary.removeWhere(
+        (tag) => !selected.tags.any((candidate) => candidate.label == tag),
+      );
+      _editableCatalog = visible;
+      return;
+    }
+    // 「生活」是保存下来的分类。编辑页仍要把它和已有二级标签显示出来。
+    final life = catalog.where(
+      (category) =>
+          category.isActive &&
+          (category.id == 'life' || category.label == '生活'),
+    );
+    _editableCatalog = life.isEmpty ? visible : [...visible, life.first];
   }
 
   Future<void> _persistEditableCatalog() async {

@@ -121,7 +121,13 @@ class PolaroidService:
             kind = "story"
         existing = await self.repo.list_for_island(user_id, island_id)
         have = {row.level for row in existing}
-        missing = [level for level in range(1, max(current_level, 0) + 1) if level not in have]
+        # 辅岛：只补已有拍立得区间内的空洞，避免切换岛屿规模后按新等级曲线补拍。
+        # 主岛仍按当前等级回填缺失。
+        if kind == "story" and have:
+            fill_to = min(max(current_level, 0), max(have))
+        else:
+            fill_to = max(current_level, 0)
+        missing = [level for level in range(1, fill_to + 1) if level not in have]
         if missing:
             await self._capture_levels(user_id, island, missing, kind=kind, live=False)
         return await self.repo.list_for_island(user_id, island_id)

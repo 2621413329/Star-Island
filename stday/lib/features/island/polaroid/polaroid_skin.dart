@@ -121,21 +121,24 @@ class PolaroidThemeWall extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      key: const Key('polaroid-theme-wall'),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color.lerp(scene.skyTop, Colors.white, 0.12)!,
-            scene.skyBottom,
-            Color.lerp(scene.skyBottom, scene.sea, 0.55)!,
-          ],
-          stops: const [0.0, 0.52, 1.0],
+    // 少卡时内容区可能很矮，必须先撑满视口，主题渐变才会铺到底部。
+    return SizedBox.expand(
+      child: DecoratedBox(
+        key: const Key('polaroid-theme-wall'),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color.lerp(scene.skyTop, Colors.white, 0.12)!,
+              scene.skyBottom,
+              Color.lerp(scene.skyBottom, scene.sea, 0.55)!,
+            ],
+            stops: const [0.0, 0.52, 1.0],
+          ),
         ),
+        child: child,
       ),
-      child: child,
     );
   }
 }

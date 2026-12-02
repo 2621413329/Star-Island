@@ -14,6 +14,10 @@ String weatherDisplayLabel(IslandWeather kind, {bool isDay = true}) {
     IslandWeather.softCloud => '多云',
     IslandWeather.overcast => '阴天',
     IslandWeather.drizzle => '小雨',
+    IslandWeather.heavyRain => '大雨',
+    IslandWeather.storm => '暴雨',
+    IslandWeather.lightSnow => '小雪',
+    IslandWeather.heavySnow => '大雪',
     IslandWeather.windy => '有风',
   };
 }

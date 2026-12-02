@@ -2,7 +2,17 @@ import 'package:flutter/material.dart';
 
 import 'catalog.dart';
 
-enum IslandWeather { sunny, softCloud, overcast, drizzle, windy }
+enum IslandWeather {
+  sunny,
+  softCloud,
+  overcast,
+  drizzle,
+  heavyRain,
+  storm,
+  lightSnow,
+  heavySnow,
+  windy,
+}
 
 IslandWeather weatherForMood(String? moodId) {
   switch (moodId) {
@@ -76,6 +86,42 @@ IslandSkyStyle skyStyleForMood(String? moodId) {
         sun: null,
         cloudOpacity: 0.85,
         rain: true,
+        wind: false,
+      );
+    case IslandWeather.heavyRain:
+      return const IslandSkyStyle(
+        top: Color(0xFF607D8B),
+        bottom: Color(0xFFB0BEC5),
+        sun: null,
+        cloudOpacity: 0.92,
+        rain: true,
+        wind: false,
+      );
+    case IslandWeather.storm:
+      return const IslandSkyStyle(
+        top: Color(0xFF455A64),
+        bottom: Color(0xFF78909C),
+        sun: null,
+        cloudOpacity: 0.95,
+        rain: true,
+        wind: true,
+      );
+    case IslandWeather.lightSnow:
+      return const IslandSkyStyle(
+        top: Color(0xFFCFD8DC),
+        bottom: Color(0xFFF5F7F8),
+        sun: null,
+        cloudOpacity: 0.55,
+        rain: false,
+        wind: false,
+      );
+    case IslandWeather.heavySnow:
+      return const IslandSkyStyle(
+        top: Color(0xFFB0BEC5),
+        bottom: Color(0xFFECEFF1),
+        sun: null,
+        cloudOpacity: 0.8,
+        rain: false,
         wind: false,
       );
     case IslandWeather.windy:

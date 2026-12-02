@@ -5,8 +5,11 @@ from datetime import date, timedelta
 import pytest
 
 from app.services.mood_period_summary_service import (
+    PERIOD_SUMMARY_PROMPT_MONTH,
+    PERIOD_SUMMARY_PROMPT_YEAR,
     MoodPeriodSummaryService,
     _clean_summary,
+    _companion_voice,
     _content_block,
     _looks_complete_summary,
     _rule_summary,
@@ -79,6 +82,27 @@ def test_rule_summary_with_data():
     )
     assert "本周" in text
     assert _looks_complete_summary(text)
+
+
+def test_month_and_year_prompts_use_companion_voice():
+    month = PERIOD_SUMMARY_PROMPT_MONTH.format(
+        companion_name="小光宝",
+        voice=_companion_voice("小光宝"),
+        stats_line="周期本月",
+        content_block="06-01 [工作/平静] 开会",
+    )
+    year = PERIOD_SUMMARY_PROMPT_YEAR.format(
+        companion_name="小星仔",
+        voice=_companion_voice("小星仔"),
+        stats_line="周期本年度",
+        content_block="03-02 [学业/开心] 交了作业",
+    )
+    assert "420" in month
+    assert "没说完" in month
+    assert "640" in year
+    assert "捡进口袋" in year
+    assert "整体平稳" not in month
+    assert "整体平稳" not in year
 
 
 def test_content_block_includes_notes():

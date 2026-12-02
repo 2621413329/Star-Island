@@ -65,7 +65,6 @@ class TagStatsTab extends StatelessWidget {
               );
 
     final totalTriggers = tagStatsTotalTriggers(items);
-    final activeKinds = tagStatsActiveKindCount(items);
     final maxCount = items.fold<int>(
       0,
       (max, item) => item.count > max ? item.count : max,
@@ -80,58 +79,23 @@ class TagStatsTab extends StatelessWidget {
       );
     }
 
-    final title = categoryFilter == null
-        ? '$periodLabel一级标签 · $filterLabel'
-        : '$periodLabel二级标签 · $filterLabel';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '共记录 $totalTriggers 次 · $activeKinds 种标签',
-          style: const TextStyle(
-            fontSize: 13,
-            color: Color(0xFF8C7B6B),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '仅统计标签库内维护的标签，AI 随机词不会计入',
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.4,
-            color: palette.primary.withValues(alpha: 0.52),
-          ),
-        ),
-        const SizedBox(height: 16),
-        IslandGlassCard(
-          palette: palette,
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          child: Column(
-            children: [
-              for (var i = 0; i < items.length; i++) ...[
-                if (i > 0) const SizedBox(height: 10),
-                _TagStatRow(
-                  palette: palette,
-                  item: items[i],
-                  maxCount: maxCount,
-                  showRank:
-                      categoryFilter == null && items[i].count > 0 && i < 3,
-                  rank: i + 1,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
+    return IslandGlassCard(
+      palette: palette,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Column(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _TagStatRow(
+              palette: palette,
+              item: items[i],
+              maxCount: maxCount,
+              showRank: categoryFilter == null && items[i].count > 0 && i < 3,
+              rank: i + 1,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

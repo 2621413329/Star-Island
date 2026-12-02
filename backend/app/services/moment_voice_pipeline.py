@@ -133,7 +133,20 @@ async def _finalize_voice_moment(
         if speech_text:
             try:
                 categories = await growth_tag_repo.list_categories(active_only=True)
-                result = await analysis.analyze(speech_text, categories)
+                try:
+                    result = await analysis.analyze(speech_text, categories)
+                except Exception as exc:
+                    logger.warning(
+                        "voice moment AI re-tag failed moment_id={} err={}",
+                        moment_id,
+                        exc,
+                    )
+                    catalog = analysis.build_catalog(categories)
+                    result = analysis._align_with_note(
+                        analysis._fallback("生活", catalog),
+                        speech_text,
+                        catalog,
+                    )
                 event_tags = analysis.build_event_tags(result)
                 profile = await profile_repo.get_by_user_id(user_id)
                 companion_style = profile.companion_style if profile else "chibi"
@@ -175,7 +188,7 @@ async def _finalize_voice_moment(
                 )
             except Exception as exc:
                 logger.warning(
-                    "voice moment AI re-tag failed moment_id={} err={}",
+                    "voice moment tag persist failed moment_id={} err={}",
                     moment_id,
                     exc,
                 )

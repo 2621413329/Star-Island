@@ -155,17 +155,37 @@ class EffectLayer extends WorldLayer {
     }
   }
 
-  void _drawRain(Canvas canvas, Vector2 s) {
-    for (var i = 0; i < 42; i++) {
-      final x = (i * 37.0 + _time * 24) % s.x;
-      final y = (i * 23.0 + _time * 86) % (s.y * 0.68);
-      canvas.drawLine(Offset(x, y), Offset(x - 3, y + 9), _rain);
+  void _drawRain(Canvas canvas, Vector2 s, {bool heavy = false}) {
+    final count = heavy ? 72 : 42;
+    final speed = heavy ? 140.0 : 86.0;
+    final length = heavy ? 16.0 : 9.0;
+    for (var i = 0; i < count; i++) {
+      final x = (i * 37.0 + _time * (heavy ? 48 : 24)) % s.x;
+      final y = (i * 23.0 + _time * speed) % (s.y * 0.72);
+      canvas.drawLine(
+          Offset(x, y), Offset(x - (heavy ? 6 : 3), y + length), _rain);
+    }
+  }
+
+  void _drawSnow(Canvas canvas, Vector2 s, {required bool heavy}) {
+    final count = heavy ? 48 : 18;
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: heavy ? 0.72 : 0.55);
+    for (var i = 0; i < count; i++) {
+      final sway = math.sin(_time * 1.4 + i) * (heavy ? 10 : 6);
+      final x = (i * 29.0 + _time * 12 + sway) % s.x;
+      final y = (i * 17.0 + _time * (heavy ? 36 : 22)) % (s.y * 0.78);
+      canvas.drawCircle(Offset(x, y), heavy ? 2.4 : 1.5, paint);
     }
   }
 
   void _drawParticles(Canvas canvas, Vector2 s, String preset, Color accent) {
-    if (preset == 'soft_rain') {
-      _drawRain(canvas, s);
+    if (preset == 'soft_rain' || preset == 'heavy_rain' || preset == 'storm') {
+      _drawRain(canvas, s, heavy: preset != 'soft_rain');
+      return;
+    }
+    if (preset == 'light_snow' || preset == 'heavy_snow') {
+      _drawSnow(canvas, s, heavy: preset == 'heavy_snow');
       return;
     }
     if (preset == 'drizzle') return;

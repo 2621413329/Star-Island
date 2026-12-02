@@ -88,9 +88,19 @@ final moodSummaryAttemptProvider = StateProvider.family<int, MoodSummaryKey>(
   (ref, key) => 1,
 );
 
+/// 重写月信 / 年信时递增，让总结重新请求一次。
+final moodSummaryGenerationProvider =
+    StateProvider.family<int, MoodSummaryKey>((ref, key) => 0);
+
+/// 用户按下「生成」后才请求心情总结，避免进入页面就自动生成。
+final moodSummaryRequestedProvider = StateProvider.family<bool, MoodSummaryKey>(
+  (ref, key) => false,
+);
+
 final moodPeriodSummaryProvider =
     FutureProvider.family<MoodPeriodSummaryModel, MoodSummaryKey>(
   (ref, key) async {
+    ref.watch(moodSummaryGenerationProvider(key));
     final attempt = ref.watch(moodSummaryAttemptProvider(key));
     final auth = ref.watch(authProvider);
     if (!auth.isLoggedIn) {

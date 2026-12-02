@@ -118,7 +118,7 @@ class BoardPointerSession {
       if (_span0 <= 1 || _worldFocal == null) _armPinch();
       if (_span0 <= 1 || _worldFocal == null) return;
       final scale = _span() / _span0;
-      if ((scale - 1).abs() > 0.02) moved = true;
+      if ((scale - 1).abs() > 0.008) moved = true;
       if (!moved) return;
       final nextZoom = (_zoom0 * scale).clamp(minZoom, maxZoom);
       zoom = nextZoom;
@@ -138,10 +138,10 @@ class BoardPointerSession {
     if (origin != null && (position - origin).distance > panSlop) {
       moved = true;
     }
+    // 未放大时不平移，只标记 moved，避免松手被当成点击。
     if (zoom <= 1.02) return;
     if (origin == null) return;
     final delta = position - origin;
-    if (delta.distance > panSlop) moved = true;
     if (!moved) return;
     zoom = _zoom0;
     pan = _limitPan(_pan0 + delta, _zoom0);

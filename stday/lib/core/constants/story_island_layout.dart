@@ -18,10 +18,10 @@ abstract final class StoryIslandLayout {
   /// 副岛详情小人站位：落在岛心略偏前的草面，避免沿用主岛前缘 (0.5, 0.625) 掉出岛缘。
   static const companionStandPos = Offset(0.50, 0.56);
 
-  /// 成长值在 10 个等级间均匀分布，每级 30。
+  /// 首级门槛（与后端一致）；后续级距按岛屿尺寸均分。
   static const growthPerLevel = storyIslandGrowthPerLevel;
 
-  /// 建筑满级累计成长值。
+  /// 大岛满级累计成长值（兼容旧引用）。
   static const maxLevelGrowth = storyIslandMaxLevelGrowth;
 
   /// 与主岛详情默认半径对齐，保证环带落在可视岛面内。

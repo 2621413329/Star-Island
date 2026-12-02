@@ -4,21 +4,35 @@ from app.services.polaroid_rules import (
     main_level_subject,
     notes_span,
     specific_back_fallback,
+    side_island_keeps_daily_grant,
     story_island_moment_growth_grant,
     story_level_subject,
     summary_is_specific,
 )
 
 
-def test_first_moment_reaches_level_one():
+def test_first_moment_of_the_day_reaches_level_one_or_adds_ten():
     assert story_island_moment_growth_grant(0, earned_today=0) == 30
-    assert story_island_moment_growth_grant(10, earned_today=10) == 20
-
-
-def test_later_moments_keep_daily_cap():
+    assert story_island_moment_growth_grant(10, earned_today=0) == 20
     assert story_island_moment_growth_grant(30, earned_today=0) == 10
-    assert story_island_moment_growth_grant(30, earned_today=12) == 8
-    assert story_island_moment_growth_grant(30, earned_today=20) == 0
+
+
+def test_later_moment_same_day_adds_nothing():
+    assert story_island_moment_growth_grant(10, earned_today=10) == 0
+    assert story_island_moment_growth_grant(30, earned_today=10) == 0
+    assert story_island_moment_growth_grant(30, earned_today=12) == 0
+    assert story_island_moment_growth_grant(40, earned_today=10) == 0
+
+
+def test_moved_daily_keeps_growth_only_when_another_today_moment_remains():
+    assert side_island_keeps_daily_grant(1, 0) is True
+    assert side_island_keeps_daily_grant(0, 0) is False
+    assert side_island_keeps_daily_grant(2, 10) is False
+
+
+def test_level_drop_does_not_request_a_new_polaroid():
+    assert levels_to_capture(1, 0) == []
+    assert levels_to_capture(2, 1) == []
 
 
 def test_levels_to_capture_skips_existing():

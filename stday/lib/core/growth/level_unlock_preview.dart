@@ -12,6 +12,27 @@ class LevelUnlockPreviewAssets {
       IslandUnlockCatalog.itemsAtLevel(level);
 }
 
+Widget _lockedMysteryBody({double height = 168}) {
+  return Container(
+    height: height,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: const Color(0xFFEFE6DA),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFFE2D5C4)),
+    ),
+    child: const Text(
+      '?',
+      style: TextStyle(
+        fontSize: 56,
+        fontWeight: FontWeight.w800,
+        color: Color(0xFFB7A894),
+        height: 1,
+      ),
+    ),
+  );
+}
+
 Future<void> showLevelUnlockPreviewDialog(
   BuildContext context, {
   required int level,
@@ -19,6 +40,23 @@ Future<void> showLevelUnlockPreviewDialog(
   List<IslandUnlockItem>? items,
 }) {
   final previewItems = items ?? IslandUnlockCatalog.itemsAtLevel(level);
+  if (!unlocked) {
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Lv.$level',
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      pageBuilder: (ctx, _, __) => _UnlockPreviewShell(
+        onDismiss: () => Navigator.of(ctx).pop(),
+        child: _UnlockPreviewCard(
+          title: 'Lv.$level ？',
+          subtitle: '升级后解锁',
+          body: _lockedMysteryBody(),
+        ),
+      ),
+    );
+  }
+
   if (previewItems.isEmpty) {
     return showGeneralDialog<void>(
       context: context,
@@ -29,7 +67,7 @@ Future<void> showLevelUnlockPreviewDialog(
         onDismiss: () => Navigator.of(ctx).pop(),
         child: _UnlockPreviewCard(
           title: 'Lv.$level',
-          subtitle: unlocked ? '已解锁' : '升级后解锁',
+          subtitle: '已解锁',
           body: Container(
             height: 168,
             alignment: Alignment.center,
@@ -55,7 +93,7 @@ Future<void> showLevelUnlockPreviewDialog(
         onDismiss: () => Navigator.of(ctx).pop(),
         child: _UnlockPreviewCard(
           title: 'Lv.$level ${item.name}',
-          subtitle: unlocked ? '已解锁' : '升级后解锁',
+          subtitle: '已解锁',
           body: _UnlockPreviewImage(assetPath: item.assetPath),
         ),
       ),
@@ -286,23 +324,28 @@ Future<void> showTitlePreviewDialog(
   required int level,
   required String title,
   required int threshold,
+  bool unlocked = true,
 }) {
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: title,
+    barrierLabel: unlocked ? title : 'Lv.$level',
     barrierColor: Colors.black.withValues(alpha: 0.45),
     pageBuilder: (ctx, _, __) => _UnlockPreviewShell(
       onDismiss: () => Navigator.of(ctx).pop(),
       child: _UnlockPreviewCard(
         title: 'Lv.$level $title',
-        subtitle: threshold == 0 ? '起点称号' : '累计经验值达到 $threshold',
-        body: LevelTitleBadgeImage(
-          level: level,
-          size: 168,
-          borderRadius: 16,
-          showLevelLabel: true,
-        ),
+        subtitle: unlocked
+            ? (threshold == 0 ? '起点称号' : '累计经验值达到 $threshold')
+            : '升级后解锁',
+        body: unlocked
+            ? LevelTitleBadgeImage(
+                level: level,
+                size: 168,
+                borderRadius: 16,
+                showLevelLabel: true,
+              )
+            : _lockedMysteryBody(),
       ),
     ),
   );

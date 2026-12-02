@@ -40,20 +40,74 @@ MAX_SUMMARY_LEN = 140
 MAX_SUMMARY_HARD_CAP = 320
 MAX_CONTENT_ITEMS = 10
 MAX_NOTE_SNIPPET = 40
+LONG_SUMMARY_HARD_CAP = 1400
+LONG_CONTENT_ITEMS = 24
+LONG_NOTE_SNIPPET = 140
 AI_CALL_TIMEOUT_SEC = 30.0
+LONG_AI_CALL_TIMEOUT_SEC = 45.0
 
 _SUMMARY_ENDINGS = frozenset("。！？…～")
 _INCOMPLETE_TAIL_RE = re.compile(
     r"[，、；：的了在和与及而但且若就把被给会让将要可能或者失]$"
 )
 
-PERIOD_SUMMARY_PROMPT = """你是个人成长记录助手，用户选择的成长伙伴是「{companion_name}」。
-根据统计数据和以下真实日常记录摘要，写一段温暖、中性、不说教的周期总体总结。
-要求：纯中文，120–160字；先回应用户记录里的具体事件或生活主题，再总结情绪分布/成长标签，最后给一句正反馈，肯定用户愿意记录、坚持调整或照顾自己的努力；不要只罗列感受词；不编造日常摘要里没有的事件；必须以完整句子结尾（句号/问号/波浪号）；不加标题和引号，不出现医学诊断。
+PERIOD_SUMMARY_PROMPT = """你是用户的成长伙伴「{companion_name}」，刚看完对方这一段时间留下的心情记录。
+请用伙伴的口吻写一段总体心情总结，像在轻声告诉对方你看见了什么。
+要求：
+- 纯中文，120到160字，写成一段完整的话
+- 先点出日常摘要里真实出现的生活主题或具体小事，再轻轻带过情绪起伏
+- 最后给一句真诚的肯定，看见对方愿意记录、调整或照顾自己
+- 不要罗列感受词和数字，不要编造摘要里没有的事
+- 不要说教，不要医学诊断，不要出现「AI」「总结如下」「作为助手」
+- 以句号、问号或波浪号收束，不加标题、引号和列表
 统计：{stats_line}
 日常摘要：
 {content_block}
 只输出总结正文。"""
+
+_COMPANION_VOICES = {
+    "小星仔": "你是小星仔。说话像把今天的小事一颗颗捡进口袋，句子短，带一点热乎的劲。你会指出对方其实做成了哪一步，而不是只说「辛苦了」。",
+    "小光宝": "你是小光宝。说话像先把对方没说完的那句听完，再轻轻擦亮。不催，句子软一点。你会点出日记里藏着、但没有写满的感受。",
+    "小愿": "你是小愿。你把反复出现的愿望收起来，告诉对方这一步离那个愿望近了多少。语气稳，像在旁边看着愿望慢慢长出来。",
+    "小梦": "你是小梦。你把还没实现的念头指出来，像夜里替对方保管着。不要把梦想说成已经完成，只说它还在，而且日记里已经露出了一点影子。",
+}
+
+
+def _companion_voice(name: str) -> str:
+    return _COMPANION_VOICES.get(name, _COMPANION_VOICES["小星仔"])
+
+
+_LONG_SUMMARY_RULES = """
+要求：
+- 纯中文，写成两到三段完整的话，段与段之间空一行
+- 只用日常摘要里真实出现的日期和说法，不要编造没有写过的人、地点和结果
+- 不要罗列感受词和条数，不要写成汇报或年终评语
+- 不要说教，不要医学诊断，不要出现「AI」「总结如下」「作为助手」
+- 不要用这些套话收尾：整体平稳、有起有落、值得肯定、照顾自己、轻轻安放、认真生活的证据
+- 以句号、问号或波浪号收束，不加标题、引号和列表
+口气：
+{voice}
+统计只供你心里有数，不要把数字抄进正文：
+{stats_line}
+日常摘要：
+{content_block}
+只输出总结正文。"""
+
+PERIOD_SUMMARY_PROMPT_MONTH = """你是「{companion_name}」，这个月就住在对方旁边，刚把这个月的日记按时间读完。
+请写信一样告诉对方：这个月是怎么走过来的。
+先用一句抓住贯穿这个月的那条线，比如一件一直压着的事、一段关系、或身体和作息的变化。
+接着按时间写三到五件日记里真正发生的事，保留对方自己的用词，并写出月初和月末有没有不一样。
+最后只留一句你这个月记住的话，要落在某一件具体的事上。
+字数 420 到 560。
+""" + _LONG_SUMMARY_RULES
+
+PERIOD_SUMMARY_PROMPT_YEAR = """你是「{companion_name}」，陪对方过完了这一年，刚把全年日记按时间读完。
+请把这一年写成一条能走回去的路，而不是一份更长的月报。
+开头用一句把这一年叫出来，让人知道这一年主要在忙什么、人在哪里、心里挂着谁。
+中间按时间写成三个阶段。每个阶段只写一件最能代表那段日子的事，用日记里的日期和原话，并写出这一段和上一段有什么不同。
+结尾说这一年留下了什么：一个还在的愿望、一个已经不一样的习惯，或一句你舍不得丢掉的话。不要评价对方这一年及格不及格。
+字数 640 到 860。
+""" + _LONG_SUMMARY_RULES
 
 
 def _looks_complete_summary(text: str) -> bool:
@@ -67,10 +121,15 @@ def _looks_complete_summary(text: str) -> bool:
     return True
 
 
-def _usable_summary(raw: str) -> str | None:
+def _is_long_period(period: str) -> bool:
+    return period in ("month", "year")
+
+
+def _usable_summary(raw: str, *, hard_cap: int = MAX_SUMMARY_HARD_CAP) -> str | None:
     """能成句就用模型原文；缺句号时补上，半句则截到上一句。"""
     cleaned = _clean_summary(
         re.sub(r"^[\"'「」]+|[\"'「」]+$", "", (raw or "").strip()),
+        hard_cap=hard_cap,
     )
     if len(cleaned) >= 8 and _looks_complete_summary(cleaned):
         return cleaned
@@ -88,7 +147,12 @@ def _usable_summary(raw: str) -> str | None:
 
 
 def _clean_summary(text: str, *, hard_cap: int = MAX_SUMMARY_HARD_CAP) -> str:
-    cleaned = re.sub(r"\s+", "", (text or "").strip())
+    paragraphs = [
+        re.sub(r"\s+", "", block)
+        for block in re.split(r"\n\s*\n", (text or "").strip())
+    ]
+    paragraphs = [block for block in paragraphs if block]
+    cleaned = "\n\n".join(paragraphs)
     if len(cleaned) <= hard_cap:
         return cleaned
     chunk = cleaned[:hard_cap]
@@ -177,7 +241,9 @@ def _empty_record_summary(period: str) -> str:
     return _clean_summary(f"{period_label}还没有心情记录，记下故事后这里会出现总结～")
 
 
-def _content_block(moments: list[DailyMoment]) -> str:
+def _content_block(moments: list[DailyMoment], *, period: str = "today") -> str:
+    item_limit = LONG_CONTENT_ITEMS if _is_long_period(period) else MAX_CONTENT_ITEMS
+    snippet_limit = LONG_NOTE_SNIPPET if _is_long_period(period) else MAX_NOTE_SNIPPET
     lines: list[str] = []
     sorted_moments = sorted(
         moments,
@@ -193,17 +259,21 @@ def _content_block(moments: list[DailyMoment]) -> str:
         em_label = (moment.ai_emotion or emotion.label).strip()
         snippet = (
             text
-            if len(text) <= MAX_NOTE_SNIPPET
-            else text[:MAX_NOTE_SNIPPET] + "…"
+            if len(text) <= snippet_limit
+            else text[:snippet_limit] + "…"
         )
         date_str = moment.moment_date.strftime("%m-%d")
         lines.append(f"{date_str} [{tag}/{em_label}] {snippet}")
-        if len(lines) >= MAX_CONTENT_ITEMS:
+        if len(lines) >= item_limit:
             break
     return "\n".join(lines) if lines else "（暂无文字摘要）"
 
 
-def _content_snippets_for_rule(moments: list[DailyMoment], limit: int = 2) -> str:
+def _content_snippets_for_rule(
+    moments: list[DailyMoment],
+    limit: int = 2,
+    snippet_len: int = 18,
+) -> str:
     parts: list[str] = []
     sorted_moments = sorted(
         moments,
@@ -215,7 +285,7 @@ def _content_snippets_for_rule(moments: list[DailyMoment], limit: int = 2) -> st
         if not text:
             continue
         tag = _moment_category(moment) or "日常"
-        snippet = text if len(text) <= 18 else text[:18] + "…"
+        snippet = text if len(text) <= snippet_len else text[:snippet_len] + "…"
         parts.append(f"{tag}「{snippet}」")
         if len(parts) >= limit:
             break
@@ -300,10 +370,24 @@ def _rule_summary(
     else:
         text = f"{period_label}共{total}条心情{cat_part}，{tone}～"
 
-    content_part = _content_snippets_for_rule(moments or [])
-    if content_part:
-        text = f"{text[:-1]}，也看见了{content_part}，这些都是你认真生活的证据～"
-    return _clean_summary(text)
+    long = _is_long_period(period)
+    content_part = _content_snippets_for_rule(
+        moments or [],
+        limit=8 if long else 2,
+        snippet_len=48 if long else 18,
+    )
+    if long and content_part:
+        text = (
+            f"{period_label}我跟着你的日记走了一遍。"
+            f"我看见{content_part}。"
+            f"这些事连在一起，就是你这段日子真正在过的生活～"
+        )
+    elif content_part:
+        text = f"{text[:-1]}，也看见了{content_part}～"
+    return _clean_summary(
+        text,
+        hard_cap=LONG_SUMMARY_HARD_CAP if long else MAX_SUMMARY_HARD_CAP,
+    )
 
 
 class MoodPeriodSummaryService:
@@ -345,7 +429,7 @@ class MoodPeriodSummaryService:
             category_breakdown=category_breakdown,
             category_filter=category_filter,
         )
-        content_block = _content_block(scoped)
+        content_block = _content_block(scoped, period=period)
         fallback = _rule_summary(
             period=period,
             total=total,
@@ -361,6 +445,7 @@ class MoodPeriodSummaryService:
             fallback,
             companion_name=companion_name,
             attempt=attempt,
+            period=period,
         )
         return {
             "period": period,
@@ -381,11 +466,20 @@ class MoodPeriodSummaryService:
         *,
         companion_name: str = "小星仔",
         attempt: int = 1,
+        period: str = "today",
     ) -> tuple[str, bool, bool]:
         if not settings.QWEN_API_KEY:
             return fallback, False, False
-        prompt = PERIOD_SUMMARY_PROMPT.format(
+        long = _is_long_period(period)
+        if period == "year":
+            template = PERIOD_SUMMARY_PROMPT_YEAR
+        elif period == "month":
+            template = PERIOD_SUMMARY_PROMPT_MONTH
+        else:
+            template = PERIOD_SUMMARY_PROMPT
+        prompt = template.format(
             companion_name=companion_name,
+            voice=_companion_voice(companion_name),
             stats_line=stats_line,
             content_block=content_block,
         )
@@ -395,11 +489,11 @@ class MoodPeriodSummaryService:
                 provider.generate(
                     prompt,
                     model=settings.QWEN_FAST_MODEL,
-                    max_tokens=1024,
+                    max_tokens=2800 if long else 1024,
                     temperature=0.6,
                     enable_thinking=True,
                 ),
-                timeout=AI_CALL_TIMEOUT_SEC,
+                timeout=LONG_AI_CALL_TIMEOUT_SEC if long else AI_CALL_TIMEOUT_SEC,
             )
         except (asyncio.TimeoutError, TimeoutError):
             logger.warning(
@@ -411,7 +505,10 @@ class MoodPeriodSummaryService:
             logger.warning("mood period summary AI failed: {}", exc)
             return fallback, False, False
 
-        usable = _usable_summary(raw)
+        usable = _usable_summary(
+            raw,
+            hard_cap=LONG_SUMMARY_HARD_CAP if long else MAX_SUMMARY_HARD_CAP,
+        )
         if usable:
             return usable, True, False
         logger.warning(

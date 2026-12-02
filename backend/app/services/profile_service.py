@@ -116,6 +116,13 @@ STORY_ISLAND_SIZE_TARGETS = {
     "large": 90 * 30,
 }
 
+# 小岛满级 Lv4，中岛 Lv7，大岛 Lv10。
+STORY_ISLAND_SIZE_MAX_LEVELS = {
+    "small": 4,
+    "medium": 7,
+    "large": 10,
+}
+
 STORY_ISLAND_DAILY_TASK_GROWTH_CAP = 15
 USER_DAILY_MAIN_TASK_XP_CAP = 15
 STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP = 20
@@ -125,8 +132,9 @@ STORY_ISLAND_MOMENT_GROWTH_DELTA = 10
 XP_SOURCE_MAIN_TASK = "main_island_task"
 XP_SOURCE_MOMENT = "moment_placement"
 
+# 首级门槛：第一条日常入驻即可到 Lv1；后续级距按尺寸均分到 growth_target。
 STORY_ISLAND_GROWTH_PER_LEVEL = 30
-STORY_ISLAND_MAX_LEVEL_GROWTH = STORY_ISLAND_GROWTH_PER_LEVEL * 10
+STORY_ISLAND_MAX_LEVEL_GROWTH = STORY_ISLAND_SIZE_TARGETS["large"]
 
 STORY_ISLAND_RING_BY_LEVEL = {
     1: "outer",
@@ -546,6 +554,7 @@ class ProfileService:
         if "sort_order" in data and data["sort_order"] is not None:
             island.sort_order = data["sort_order"]
         if "size_kind" in data and data["size_kind"] is not None:
+            # 仅重算显示等级；不触发拍立得同步/删除。
             island.size_kind = data["size_kind"]
         if "cover_image_key" in data:
             island.cover_image_key = data["cover_image_key"]
@@ -854,6 +863,58 @@ class ProfileService:
             raise BusinessException("拍立得服务未就绪", 503)
         return await PolaroidService(db).get_one(user_id, polaroid_id)
 
+    async def _release_side_island_daily_grant(
+        self,
+        user_id: uuid.UUID,
+        moment: DailyMoment,
+        island_id: uuid.UUID,
+        delta: int,
+    ) -> None:
+        """日常离开辅岛时处理今日成长。
+
+        岛上今天还留着别的日常、且它们没拿过成长值：把这一份记到最早的那条上，
+        成长值和已经拍的拍立得都不动。否则从岛上扣回；等级掉下去时，
+        拍立得同步会删掉因此多出来的照片。
+        """
+        if delta <= 0:
+            return
+        from app.services.polaroid_rules import side_island_keeps_daily_grant
+
+        others = await self._other_moments_on_island_date(
+            user_id,
+            island_id,
+            moment.moment_date,
+            exclude_moment_id=moment.id,
+        )
+        other_grant = 0
+        for other in others:
+            payload = other.visual_payload or {}
+            if isinstance(payload, dict):
+                other_grant += int(payload.get("story_island_growth_delta") or 0)
+        if side_island_keeps_daily_grant(len(others), other_grant):
+            holder = min(others, key=lambda item: item.created_at)
+            payload = dict(holder.visual_payload or {})
+            payload["story_island_growth_delta"] = delta
+            holder.visual_payload = payload
+            await self.moment_repo.save(holder)
+            return
+        await self._subtract_moment_growth_from_island(user_id, island_id, delta)
+
+    async def _other_moments_on_island_date(
+        self,
+        user_id: uuid.UUID,
+        island_id: uuid.UUID,
+        moment_date: date,
+        *,
+        exclude_moment_id: uuid.UUID,
+    ) -> list[DailyMoment]:
+        moments = await self.moment_repo.list_by_user_and_date(user_id, moment_date)
+        return [
+            item
+            for item in moments
+            if item.id != exclude_moment_id and item.story_island_id == island_id
+        ]
+
     async def _subtract_moment_growth_from_island(
         self,
         user_id: uuid.UUID,
@@ -890,15 +951,11 @@ class ProfileService:
 
         visual = dict(moment.visual_payload or {})
         previous_growth_delta = int(visual.get("story_island_growth_delta") or 0)
-        transferring = (
-            previous_island_id is not None
-            and new_island_id is not None
-            and previous_island_id != new_island_id
-        )
-
-        if transferring and previous_growth_delta > 0:
-            await self._subtract_moment_growth_from_island(
+        leaving = previous_island_id is not None and previous_island_id != new_island_id
+        if leaving and previous_growth_delta > 0:
+            await self._release_side_island_daily_grant(
                 user_id,
+                moment,
                 previous_island_id,
                 previous_growth_delta,
             )
@@ -912,8 +969,8 @@ class ProfileService:
             await self.refresh_growth_state(user_id)
             return
 
-        # 同岛重复确认：已发过副岛成长则幂等跳过；首次确认则补发。
-        if not transferring and previous_growth_delta > 0:
+        # 同岛重复确认：已发过辅岛成长则幂等跳过；首次确认则补发。
+        if not leaving and previous_growth_delta > 0:
             return
 
         earned_today = await self.xp_grant_repo.sum_for_user_on_date(
@@ -985,11 +1042,19 @@ class ProfileService:
         visual = dict(moment.visual_payload or {})
         previous_growth_delta = int(visual.get("story_island_growth_delta") or 0)
         if moment.story_island_id is not None and previous_growth_delta > 0:
-            await self._subtract_moment_growth_from_island(
-                user_id,
-                moment.story_island_id,
-                previous_growth_delta,
-            )
+            if moment.moment_date == date.today():
+                await self._release_side_island_daily_grant(
+                    user_id,
+                    moment,
+                    moment.story_island_id,
+                    previous_growth_delta,
+                )
+            else:
+                await self._subtract_moment_growth_from_island(
+                    user_id,
+                    moment.story_island_id,
+                    previous_growth_delta,
+                )
         await self.xp_grant_repo.delete_by_moment(moment.id)
         visual.pop("story_island_growth_delta", None)
         visual["user_xp_grant_delta"] = 0
@@ -1052,50 +1117,43 @@ class ProfileService:
         return sorted_categories
 
     @staticmethod
-    def _story_island_growth_target(size_kind: str | None) -> int:
-        return STORY_ISLAND_SIZE_TARGETS.get(size_kind or "small", STORY_ISLAND_SIZE_TARGETS["small"])
+    def _story_island_size_kind(size_kind: str | None) -> str:
+        if size_kind in STORY_ISLAND_SIZE_MAX_LEVELS:
+            return size_kind
+        return "large"
 
     @classmethod
-    def _story_island_small_geometric_thresholds(
+    def _story_island_max_level(cls, size_kind: str | None) -> int:
+        return STORY_ISLAND_SIZE_MAX_LEVELS[cls._story_island_size_kind(size_kind)]
+
+    @classmethod
+    def _story_island_growth_target(cls, size_kind: str | None) -> int:
+        return STORY_ISLAND_SIZE_TARGETS[cls._story_island_size_kind(size_kind)]
+
+    @classmethod
+    def _story_island_thresholds(
         cls,
-        building_count: int,
-        *,
-        target: int,
-        normal_step: int,
+        size_kind: str | None = None,
+        building_count: int | None = None,
     ) -> list[int]:
-        """Small island: level increments follow a geometric series; last step ~= daily normal."""
-        if building_count <= 1:
+        """按尺寸截断满级：小岛 4 / 中岛 7 / 大岛 10。
+
+        Lv1 固定 30（首条日常即可开启），其余级距把剩余成长值均分到该尺寸
+        growth_target。
+        """
+        kind = cls._story_island_size_kind(size_kind)
+        max_level = building_count or cls._story_island_max_level(kind)
+        max_level = max(1, min(int(max_level), cls._story_island_max_level(kind)))
+        target = cls._story_island_growth_target(kind)
+        if max_level <= 1:
             return [target]
 
-        ratio_low, ratio_high = 1.001, 1.5
-        for _ in range(48):
-            ratio = (ratio_low + ratio_high) / 2
-            last_power = ratio ** (building_count - 1)
-            first = normal_step / last_power
-            total = first * (ratio**building_count - 1) / (ratio - 1)
-            if total > target:
-                ratio_high = ratio
-            else:
-                ratio_low = ratio
-        ratio = (ratio_low + ratio_high) / 2
-        last_power = ratio ** (building_count - 1)
-        first = normal_step / last_power
-        increments = [
-            max(1, round(first * (ratio**index)))
-            for index in range(building_count)
-        ]
-        drift = target - sum(increments)
-        increments[-1] = max(1, increments[-1] + drift)
-
-        thresholds: list[int] = []
-        acc = 0
-        for index, step in enumerate(increments):
-            acc += step
-            if index == building_count - 1:
-                thresholds.append(target)
-            else:
-                min_tail = building_count - index - 1
-                thresholds.append(min(acc, target - min_tail))
+        first = min(STORY_ISLAND_GROWTH_PER_LEVEL, max(STORY_ISLAND_TASK_GROWTH_DELTA, target // max_level))
+        thresholds = [first]
+        remaining = max(0, target - first)
+        for level in range(2, max_level + 1):
+            desired = first + round(remaining * (level - 1) / (max_level - 1))
+            thresholds.append(desired)
         thresholds[-1] = target
         for index in range(1, len(thresholds)):
             thresholds[index] = max(
@@ -1106,32 +1164,12 @@ class ProfileService:
         return thresholds
 
     @classmethod
-    def _story_island_thresholds(cls, size_kind: str | None = None, building_count: int = 10) -> list[int]:
-        """每级 30 成长值，10 级满级固定 300；与岛屿 size 无关。"""
-        max_growth = STORY_ISLAND_MAX_LEVEL_GROWTH
-        if building_count <= 1:
-            return [max_growth]
-        thresholds: list[int] = []
-        for level in range(1, building_count + 1):
-            if thresholds and thresholds[-1] >= max_growth:
-                thresholds.append(max_growth)
-                continue
-            desired = min(level * STORY_ISLAND_GROWTH_PER_LEVEL, max_growth)
-            if not thresholds:
-                thresholds.append(desired)
-                continue
-            next_val = max(desired, thresholds[-1] + STORY_ISLAND_TASK_GROWTH_DELTA)
-            thresholds.append(min(next_val, max_growth))
-        thresholds[-1] = max_growth
-        return thresholds
-
-    @classmethod
     def _story_island_current_level(cls, size_kind: str | None, growth_value: int) -> int:
         level = 0
         for index, threshold in enumerate(cls._story_island_thresholds(size_kind), start=1):
             if growth_value >= threshold:
                 level = index
-        return level
+        return min(level, cls._story_island_max_level(size_kind))
 
     @classmethod
     def _story_island_progression_plan(
@@ -1145,11 +1183,17 @@ class ProfileService:
         thresholds = cls._story_island_thresholds(size_kind)
         plan: list[dict] = []
         for level, threshold in enumerate(thresholds, start=1):
-            unlocked_at = (
-                ordered_dates[min(level - 1, len(ordered_dates) - 1)].isoformat()
-                if growth_value >= threshold and ordered_dates
-                else None
-            )
+            # 写日常只增加成长值，不一定有任务完成日。等级够了就要解锁，
+            # 否则客户端会一直停在「还需 0」并且不换建筑。
+            if growth_value >= threshold:
+                if ordered_dates:
+                    unlocked_at = ordered_dates[
+                        min(level - 1, len(ordered_dates) - 1)
+                    ].isoformat()
+                else:
+                    unlocked_at = "2000-01-01"
+            else:
+                unlocked_at = None
             ring = STORY_ISLAND_RING_BY_LEVEL[level]
             plan.append(
                 {

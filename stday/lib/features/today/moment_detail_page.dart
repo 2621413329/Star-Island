@@ -20,6 +20,7 @@ import '../../design_system/island_decorations.dart';
 import '../../design_system/mood_face_icon.dart';
 import '../../design_system/user_companion_view.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/main_shell_tab_provider.dart';
 import '../../providers/growth_tag_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/membership_feature_provider.dart';
@@ -143,7 +144,6 @@ class _MomentDetailPageState extends ConsumerState<MomentDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = ref.watch(moodPaletteProvider);
     final companion = ref.watch(userCompanionProvider);
     final tagCatalog =
         ref.watch(growthTagCatalogProvider).valueOrNull ?? const [];
@@ -156,6 +156,8 @@ class _MomentDetailPageState extends ConsumerState<MomentDetailPage> {
       companion.companionRoleId,
     );
     final emotion = effectiveEmotionForMoment(_moment);
+    // 详情背景跟这条日常当前心情走，改心情后立即换色。
+    final palette = paletteForMood(emotion.id);
     final moodDisplayLabel = momentMoodDisplayLabel(_moment);
     final storyDay = momentCalendarDate(_moment);
 
@@ -163,6 +165,7 @@ class _MomentDetailPageState extends ConsumerState<MomentDetailPage> {
     const companionReserve = 48.0;
 
     return Scaffold(
+      resizeToAvoidBottomInset: !ref.watch(storyComposerOpenProvider),
       body: IslandScaffold(
         palette: palette,
         child: SafeArea(

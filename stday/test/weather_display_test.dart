@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stday/core/constants/island_weather.dart';
 import 'package:stday/core/weather/island_weather_service.dart';
 import 'package:stday/core/weather/real_weather_snapshot.dart';
 import 'package:stday/core/weather/weather_display.dart';
+import 'package:stday/world/systems/config/weather_atmosphere_config.dart';
 
 void main() {
   test('weatherCardLocationLine falls back to 成长世界 when unauthorized', () {
@@ -67,5 +69,29 @@ void main() {
       usedFallbackCoordinates: false,
     );
     expect(weatherPlaceLabelFromSnapshot(weather), '上海市 · 黄浦区');
+  });
+
+  test('precipitation codes map to rain and snow kinds', () {
+    IslandWeather kind(int code) {
+      return WeatherAtmosphereConfig.weatherFromSnapshot(
+        RealWeatherSnapshot(
+          weatherCode: code,
+          windSpeedKmh: 50,
+          isDay: true,
+          fetchedAt: DateTime(2026, 1, 1),
+        ),
+      );
+    }
+
+    expect(kind(61), IslandWeather.drizzle);
+    expect(kind(65), IslandWeather.heavyRain);
+    expect(kind(82), IslandWeather.storm);
+    expect(kind(95), IslandWeather.storm);
+    expect(kind(71), IslandWeather.lightSnow);
+    expect(kind(75), IslandWeather.heavySnow);
+    expect(weatherDisplayLabel(IslandWeather.heavyRain), '大雨');
+    expect(weatherDisplayLabel(IslandWeather.storm), '暴雨');
+    expect(weatherDisplayLabel(IslandWeather.lightSnow), '小雪');
+    expect(weatherDisplayLabel(IslandWeather.heavySnow), '大雪');
   });
 }

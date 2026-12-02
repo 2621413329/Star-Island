@@ -39,6 +39,7 @@ class UserProfileModel {
     this.growth,
     this.emotionFragments,
     this.appPreferences = const {},
+    this.createdAt,
   });
 
   final String userId;
@@ -49,6 +50,7 @@ class UserProfileModel {
   final String? todayMood;
   final bool onboardingCompleted;
   final Map<String, dynamic> appPreferences;
+  final DateTime? createdAt;
   final GrowthSummary? growth;
   final EmotionFragmentSummary? emotionFragments;
 
@@ -72,8 +74,15 @@ class UserProfileModel {
               json['emotion_fragments'] as Map<String, dynamic>,
             )
           : null,
+      createdAt: _parseOptionalDateTime(json['created_at']),
     );
   }
+}
+
+DateTime? _parseOptionalDateTime(dynamic raw) {
+  if (raw == null) return null;
+  final parsed = DateTime.tryParse('$raw');
+  return parsed?.toLocal();
 }
 
 class MomentPhotoModel {

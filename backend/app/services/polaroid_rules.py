@@ -8,7 +8,6 @@ from app.config.growth_island_buildings import ISLAND_LEVELS
 from app.config.story_island_buildings import story_island_building_type
 from app.services.growth_points_service import LEVEL_UNLOCKS
 from app.services.profile_service import (
-    STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP,
     STORY_ISLAND_GROWTH_PER_LEVEL,
     STORY_ISLAND_MOMENT_GROWTH_DELTA,
 )
@@ -68,12 +67,22 @@ POLAROID_SKIN_PLAIN = "plain"
 
 
 def story_island_moment_growth_grant(current_growth: int, earned_today: int) -> int:
-    """第一条入驻把副岛补到 Lv1。之后仍是 +10，并且受每日上限约束。"""
+    """每个辅岛每天只有第一条日常加成长值。
+
+    新写上来的、或从别的岛挪过来的，都算这一条。当天已经有日常拿过成长值时不再加。
+    还没到 Lv1 的岛，这一条会补到 Lv1；之后每天这一条 +10。
+    """
+    if int(earned_today) > 0:
+        return 0
     current = max(0, int(current_growth))
     if current < STORY_ISLAND_GROWTH_PER_LEVEL:
         return STORY_ISLAND_GROWTH_PER_LEVEL - current
-    remaining = max(0, STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP - max(0, int(earned_today)))
-    return min(STORY_ISLAND_MOMENT_GROWTH_DELTA, remaining)
+    return STORY_ISLAND_MOMENT_GROWTH_DELTA
+
+
+def side_island_keeps_daily_grant(other_moment_count: int, other_grant_total: int) -> bool:
+    """这条日常离开后，岛上今天还留着别的日常、且它们没拿过今日成长，成长值就留在原岛。"""
+    return int(other_moment_count) > 0 and int(other_grant_total) <= 0
 
 
 def levels_to_capture(previous_level: int, current_level: int) -> list[int]:

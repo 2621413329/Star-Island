@@ -743,7 +743,8 @@ class StdayApiDatasource implements UserAppPreferencesPatcher {
           if (categoryFilter != null) 'category_filter': categoryFilter,
         },
         options: Options(
-          receiveTimeout: const Duration(seconds: 30),
+          // 月信和年信在服务端最多等 45 秒，这里留出余量。
+          receiveTimeout: const Duration(seconds: 70),
         ),
       ),
       (data) => MoodPeriodSummaryModel.fromJson(data as Map<String, dynamic>),

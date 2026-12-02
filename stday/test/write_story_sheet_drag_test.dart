@@ -8,6 +8,7 @@ import 'package:stday/core/theme/mood_theme.dart';
 import 'package:stday/features/today/write_story_page.dart';
 import 'package:stday/l10n/app_localizations.dart';
 import 'package:stday/providers/app_providers.dart';
+import 'package:stday/providers/main_shell_tab_provider.dart';
 import 'package:stday/providers/member_provider.dart';
 
 void main() {
@@ -53,6 +54,84 @@ void main() {
     expect(before + 50, greaterThan(back));
     await gesture.up();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('键盘弹出时背后页面不缩小，记录按钮留在键盘上方', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          moodPaletteProvider.overrideWithValue(paletteForMood(null)),
+          isVipProvider.overrideWithValue(false),
+          profileProvider.overrideWith(_StillProfile.new),
+          localeControllerProvider.overrideWith(_ZhLocale.new),
+        ],
+        child: MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Consumer(
+            builder: (context, ref, _) {
+              final composerOpen = ref.watch(storyComposerOpenProvider);
+              return Scaffold(
+                resizeToAvoidBottomInset: !composerOpen,
+                extendBody: true,
+                body: const Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ColoredBox(
+                        key: Key('story-background'),
+                        color: Color(0xFFE8F3E4),
+                      ),
+                    ),
+                    WriteStoryPage(),
+                  ],
+                ),
+                bottomNavigationBar: const SizedBox(
+                  key: Key('main-nav'),
+                  height: 70,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    const keyboard = 340.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    await tester.pumpAndSettle();
+
+    final screenHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final background = tester.getRect(find.byKey(const Key('story-background')));
+    expect(background.bottom, closeTo(screenHeight, 1));
+
+    final nav = tester.getRect(find.byKey(const Key('main-nav')));
+    expect(nav.bottom, closeTo(screenHeight, 1));
+
+    final button = tester.getRect(find.text('记录并分析'));
+    expect(button.bottom, lessThanOrEqualTo(screenHeight - keyboard + 1));
+    expect(button.top, greaterThan(0));
+
+    final title = tester.getRect(find.text('今天发生了什么？').first);
+    expect(title.top, greaterThanOrEqualTo(0));
+    expect(title.bottom, lessThan(screenHeight - keyboard));
+
+    expect(tester.takeException(), isNull);
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final buttonAfter = tester.getRect(find.text('记录并分析'));
+    expect(buttonAfter.bottom, greaterThan(button.bottom));
   });
 }
 

@@ -1,3 +1,4 @@
+from datetime import date
 from types import SimpleNamespace
 
 from app.services.profile_service import (
@@ -6,6 +7,8 @@ from app.services.profile_service import (
     STORY_ISLAND_GROWTH_PER_LEVEL,
     STORY_ISLAND_MAX_LEVEL_GROWTH,
     STORY_ISLAND_MOMENT_GROWTH_DELTA,
+    STORY_ISLAND_SIZE_MAX_LEVELS,
+    STORY_ISLAND_SIZE_TARGETS,
     STORY_ISLAND_TASK_GROWTH_DELTA,
     USER_DAILY_MAIN_TASK_XP_CAP,
     USER_DAILY_MOMENT_XP_CAP,
@@ -21,7 +24,12 @@ def test_daily_task_cap_constants():
     assert STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP == 20
     assert USER_DAILY_MOMENT_XP_CAP == 20
     assert STORY_ISLAND_GROWTH_PER_LEVEL == 30
-    assert STORY_ISLAND_MAX_LEVEL_GROWTH == 300
+    assert STORY_ISLAND_MAX_LEVEL_GROWTH == STORY_ISLAND_SIZE_TARGETS["large"]
+    assert STORY_ISLAND_SIZE_MAX_LEVELS == {
+        "small": 4,
+        "medium": 7,
+        "large": 10,
+    }
 
 
 def test_clamp_story_island_total_growth_allows_overflow_after_max():
@@ -87,18 +95,68 @@ def test_moment_growth_transfer_subtracts_before_regrant():
     assert same_island_idempotent is True
 
 
-def test_story_island_thresholds_cap_at_300_for_all_sizes():
-    expected = [30, 60, 90, 120, 150, 180, 210, 240, 270, 300]
-    for size_kind in ("small", "medium", "large"):
-        thresholds = ProfileService._story_island_thresholds(size_kind)
-        assert thresholds == expected
+def test_story_island_thresholds_by_size():
+    assert ProfileService._story_island_thresholds("small") == [30, 120, 210, 300]
+    assert ProfileService._story_island_thresholds("medium") == [
+        30,
+        175,
+        320,
+        465,
+        610,
+        755,
+        900,
+    ]
+    assert ProfileService._story_island_thresholds("large") == [
+        30,
+        327,
+        623,
+        920,
+        1217,
+        1513,
+        1810,
+        2107,
+        2403,
+        2700,
+    ]
+    assert len(ProfileService._story_island_thresholds("small")) == 4
+    assert len(ProfileService._story_island_thresholds("medium")) == 7
+    assert len(ProfileService._story_island_thresholds("large")) == 10
 
 
-def test_small_island_growth_target_is_300():
+def test_story_island_growth_targets_by_size():
     assert ProfileService._story_island_growth_target("small") == 300
+    assert ProfileService._story_island_growth_target("medium") == 900
+    assert ProfileService._story_island_growth_target("large") == 2700
 
 
-def test_story_island_level_stops_at_ten_after_max_growth():
-    assert ProfileService._story_island_current_level("small", 299) == 9
-    assert ProfileService._story_island_current_level("small", 300) == 10
-    assert ProfileService._story_island_current_level("small", 450) == 10
+def test_story_island_level_caps_by_size():
+    assert ProfileService._story_island_current_level("small", 299) == 3
+    assert ProfileService._story_island_current_level("small", 300) == 4
+    assert ProfileService._story_island_current_level("small", 900) == 4
+
+    assert ProfileService._story_island_current_level("medium", 754) == 5
+    assert ProfileService._story_island_current_level("medium", 900) == 7
+    assert ProfileService._story_island_current_level("medium", 2700) == 7
+
+    assert ProfileService._story_island_current_level("large", 2699) == 9
+    assert ProfileService._story_island_current_level("large", 2700) == 10
+    assert ProfileService._story_island_current_level("large", 4000) == 10
+
+
+def test_story_island_progression_unlocks_from_growth_without_task_dates():
+    plan = ProfileService._story_island_progression_plan("study", "small", 120, [])
+    assert len(plan) == 4
+    assert plan[0]["unlocked_at"] is not None
+    assert plan[1]["unlocked_at"] is not None
+    assert plan[2]["unlocked_at"] is None
+
+
+def test_story_island_progression_keeps_task_date_when_present():
+    plan = ProfileService._story_island_progression_plan(
+        "study",
+        "small",
+        30,
+        [date(2026, 11, 2)],
+    )
+    assert plan[0]["unlocked_at"] == "2026-11-02"
+    assert plan[1]["unlocked_at"] is None

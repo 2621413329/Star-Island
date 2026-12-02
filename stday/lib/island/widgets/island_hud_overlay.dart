@@ -272,6 +272,20 @@ class _WeatherIconPainter extends CustomPainter {
             color: const Color(0xFFB8C7D2));
         _drawRain(canvas, size, const Color(0xFF77A9D8));
         return;
+      case IslandWeather.heavyRain:
+        _drawCloud(canvas, c + Offset(0, size.height * 0.02), size,
+            color: const Color(0xFF90A4AE));
+        _drawRain(canvas, size, const Color(0xFF5C8FBE));
+        return;
+      case IslandWeather.storm:
+        _drawCloud(canvas, c, size, color: const Color(0xFF607D8B));
+        _drawRain(canvas, size, const Color(0xFFD6E6F2));
+        return;
+      case IslandWeather.lightSnow:
+      case IslandWeather.heavySnow:
+        _drawCloud(canvas, c, size, color: const Color(0xFFECEFF1));
+        _drawSnow(canvas, size, const Color(0xFFFFFFFF));
+        return;
       case IslandWeather.windy:
         _drawCloud(canvas, c, size, color: const Color(0xFFB9B0D8));
         _drawWind(canvas, size, const Color(0xFF7E6DB7));
@@ -369,6 +383,21 @@ class _WeatherIconPainter extends CustomPainter {
         Offset(size.width * x, size.height * 0.66),
         Offset(size.width * x - 2, size.height * 0.82),
         rain,
+      );
+    }
+  }
+
+  void _drawSnow(Canvas canvas, Size size, Color color) {
+    final snow = Paint()..color = color.withValues(alpha: 0.9);
+    for (final spot in const [
+      Offset(0.36, 0.68),
+      Offset(0.5, 0.76),
+      Offset(0.64, 0.66),
+    ]) {
+      canvas.drawCircle(
+        Offset(size.width * spot.dx, size.height * spot.dy),
+        size.shortestSide * 0.035,
+        snow,
       );
     }
   }

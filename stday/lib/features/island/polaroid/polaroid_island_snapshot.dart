@@ -66,10 +66,10 @@ class PolaroidIslandSnapshot extends StatelessWidget {
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),
             ),
-            if (!card.isMain && card.categoryId.isNotEmpty)
-              _StoryThemeProps(categoryId: card.categoryId, viewportSize: size),
             for (final placement in placements)
               _placed(size, placement),
+            if (!card.isMain && card.categoryId.isNotEmpty)
+              _StoryThemeProps(categoryId: card.categoryId, viewportSize: size),
             if (card.isMain)
               Positioned(
                 key: const Key('polaroid-main-level-badge'),

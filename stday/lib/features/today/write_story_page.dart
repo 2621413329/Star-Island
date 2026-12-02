@@ -23,6 +23,7 @@ import '../shared/widgets/mood_companion_loading.dart';
 import '../../island/providers/growth_summary_provider.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/app_audio_provider.dart';
+import '../../providers/main_shell_tab_provider.dart';
 import '../../providers/mood_report_check_in_provider.dart';
 import '../../providers/mood_status_provider.dart';
 import '../../providers/story_day_provider.dart';
@@ -42,6 +43,20 @@ enum StoryInputMode { text, voice }
 const _collapsedSheetFactor = 0.16;
 const _closeDragThreshold = 120.0;
 const _maxSheetHeightFactor = 0.88;
+
+/// 键盘弹出时，输入框会让外层滚动把整张面板顶出屏幕，只剩底色。
+/// 关掉隐式滚动后，光标对齐不再带动这张面板。
+class _KeepSheetScrollPhysics extends ClampingScrollPhysics {
+  const _KeepSheetScrollPhysics({super.parent});
+
+  @override
+  bool get allowImplicitScrolling => false;
+
+  @override
+  _KeepSheetScrollPhysics applyTo(ScrollPhysics? ancestor) {
+    return _KeepSheetScrollPhysics(parent: buildParent(ancestor));
+  }
+}
 
 Future<bool?> showWriteStoryPage(
   BuildContext context,
@@ -93,13 +108,20 @@ class WriteStoryPage extends ConsumerStatefulWidget {
 class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
   final _noteCtrl = TextEditingController();
   final _sheetController = DraggableScrollableController();
+  final _sheetPinnedKey = GlobalKey();
   final _sheetContentKey = GlobalKey();
+  final _sheetFooterKey = GlobalKey();
   bool _submitting = false;
   bool _exitHandled = false;
   bool _submittedSuccessfully = false;
   double _sheetExtent = _maxSheetHeightFactor;
   bool _fittedSheet = false;
   double _closePull = 0;
+  // 已经铺进面板底部的键盘高度。比系统 inset 晚一帧，等面板先长高再让位，避免挤爆。
+  double _appliedKeyboard = 0;
+  double _trackedKeyboard = 0;
+  bool _keyboardSyncScheduled = false;
+  StateController<bool>? _composerOpen;
   String _placeholder = '';
   Timer? _placeholderTimer;
   List<MomentPhotoDraft> _photos = const [];
@@ -110,8 +132,6 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
 
   static const _onSurface = Color(0xFF3D3229);
   static const _onSurfaceVariant = Color(0xFF8C7B6B);
-
-  bool get _keyboardVisible => MediaQuery.viewInsetsOf(context).bottom > 0;
 
   bool get _isPastEntry {
     if (widget.editing != null) {
@@ -166,17 +186,69 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
         _placeholder = items[Random().nextInt(items.length)];
       });
     });
+    _composerOpen = ref.read(storyComposerOpenProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _composerOpen?.state = true;
       final items = _storyPlaceholders(context.l10n);
       setState(() => _placeholder = items.first);
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    if ((keyboard - _trackedKeyboard).abs() < 1) return;
+    _trackedKeyboard = keyboard;
+    // 收起键盘时先去掉底部占位，面板高度在下一帧收回。
+    if (keyboard <= 0) _appliedKeyboard = 0;
+    _queueKeyboardSync();
+  }
+
+  void _queueKeyboardSync() {
+    if (_keyboardSyncScheduled) return;
+    _keyboardSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _keyboardSyncScheduled = false;
+      if (!mounted) return;
+      _syncSheetToKeyboard();
+    });
+  }
+
+  /// 键盘盖住屏幕底部时，把面板加高同样的一段，按钮和正文留在键盘上方。
+  /// 外层页面不再缩小，所以这里只动这张面板。
+  void _syncSheetToKeyboard() {
+    final media = MediaQuery.of(context);
+    final keyboard = media.viewInsets.bottom;
+    final parent = media.size.height - media.padding.top;
+    if (_sheetController.isAttached && parent > 0) {
+      if (keyboard > 0) {
+        final oldPad = 16 + media.padding.bottom;
+        final newPad = keyboard + 12;
+        final delta = max(0.0, newPad - oldPad);
+        final target = (_sheetExtent + delta / parent).clamp(
+          _collapsedSheetFactor,
+          1.0,
+        );
+        _sheetController.jumpTo(target);
+      } else {
+        _sheetController.jumpTo(
+          _sheetExtent.clamp(_collapsedSheetFactor, 1.0),
+        );
+      }
+    }
+    if ((keyboard - _appliedKeyboard).abs() >= 1 && mounted) {
+      setState(() => _appliedKeyboard = keyboard);
+    }
+    if (keyboard > 0) _scheduleSheetFit(forKeyboard: true);
+  }
+
+  @override
   void dispose() {
     _placeholderTimer?.cancel();
     _sheetController.dispose();
+    _composerOpen?.state = false;
     if (_pendingVoice != null) {
       unawaited(deleteVoiceFile(_pendingVoice!.path));
     }
@@ -216,19 +288,70 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     Navigator.of(context).maybePop();
   }
 
-  void _fitSheetToContent(double parentHeight, double bottomPad) {
-    if (!mounted || _fittedSheet || _submitting || parentHeight <= 0) return;
-    final box =
-        _sheetContentKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
-    final contentHeight = box.size.height + 8 + bottomPad;
+  double _boxHeight(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return 0;
+    return box.size.height;
+  }
+
+  void _animateSheetTo(double factor) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_sheetController.isAttached) return;
+      final target = factor.clamp(_collapsedSheetFactor, 1.0);
+      if ((_sheetController.size - target).abs() < 0.015) return;
+      _sheetController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  void _fitSheetToContent(
+    double parentHeight, {
+    required bool forKeyboard,
+  }) {
+    if (!mounted || _submitting || parentHeight <= 0) return;
+    if (!forKeyboard && _fittedSheet) return;
+
+    final pinnedH = _boxHeight(_sheetPinnedKey);
+    final secondaryH = _boxHeight(_sheetContentKey);
+    final footerH = _boxHeight(_sheetFooterKey);
+    // 钉住区尚未完成布局时先别定高度，避免量到 0 后锁死。
+    if (pinnedH <= 0) return;
+
+    final contentHeight = pinnedH + secondaryH + footerH;
+    final maxFactor = forKeyboard ? 1.0 : _maxSheetHeightFactor;
     final factor = (contentHeight / parentHeight).clamp(
       _collapsedSheetFactor + 0.08,
-      _maxSheetHeightFactor,
+      maxFactor,
     );
+
+    if (forKeyboard) {
+      // 键盘场景只临时抬高，不覆盖内容贴合高度。
+      if (_sheetController.isAttached &&
+          _sheetController.size + 0.02 < factor) {
+        _sheetController.jumpTo(factor);
+      }
+      return;
+    }
+
     _fittedSheet = true;
-    if ((_sheetExtent - factor).abs() < 0.015) return;
+    if ((_sheetExtent - factor).abs() < 0.015) {
+      _animateSheetTo(factor);
+      return;
+    }
     setState(() => _sheetExtent = factor);
+    _animateSheetTo(factor);
+  }
+
+  void _scheduleSheetFit({required bool forKeyboard}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final media = MediaQuery.of(context);
+      final parentHeight = media.size.height - media.padding.top;
+      _fitSheetToContent(parentHeight, forKeyboard: forKeyboard);
+    });
   }
 
   bool _onSheetScroll(ScrollNotification notification) {
@@ -260,7 +383,11 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
 
   void _onVoiceRecorded(VoiceRecordingResult recording) {
     final previous = _pendingVoice;
-    setState(() => _pendingVoice = recording);
+    setState(() {
+      _pendingVoice = recording;
+      _fittedSheet = false;
+    });
+    _scheduleSheetFit(forKeyboard: false);
     if (previous != null && previous.path != recording.path) {
       unawaited(deleteVoiceFile(previous.path));
     }
@@ -459,9 +586,14 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
   Future<void> _selectInputMode(StoryInputMode mode) async {
     if (_submitting || widget.editing != null || _inputMode == mode) return;
     if (mode == StoryInputMode.text) {
-      setState(() => _inputMode = StoryInputMode.text);
+      setState(() {
+        _inputMode = StoryInputMode.text;
+        _fittedSheet = false;
+      });
+      _scheduleSheetFit(forKeyboard: false);
       return;
     }
+    FocusManager.instance.primaryFocus?.unfocus();
     if (!ref.read(isVipProvider)) {
       await showVipRequiredDialog(
         context,
@@ -480,7 +612,11 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     );
     await recorder.dispose();
     if (!granted || !mounted) return;
-    setState(() => _inputMode = StoryInputMode.voice);
+    setState(() {
+      _inputMode = StoryInputMode.voice;
+      _fittedSheet = false;
+    });
+    _scheduleSheetFit(forKeyboard: false);
   }
 
   Future<void> _submit() async {
@@ -653,10 +789,14 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     final media = MediaQuery.of(context);
     final keyboard = media.viewInsets.bottom;
     final safeBottom = media.padding.bottom;
-    // 键盘实际盖住了底部手势条，但 inset 仍会计入这段高度。面板底色要铺进
-    // 这段空隙，以及键盘圆角两侧，避免露出页面底色。
-    final sheetBottomPad = keyboard > 0 ? 12.0 : 16.0 + safeBottom;
-    final sheetParentHeight = media.size.height - media.padding.top - keyboard;
+    // 占位跟在面板加高之后，按钮才不会被键盘盖住，也不会先把正文挤出屏幕。
+    final sheetBottomPad =
+        _appliedKeyboard > 0 ? _appliedKeyboard + 12 : 16.0 + safeBottom;
+    final sheetParentHeight = media.size.height - media.padding.top;
+    final sheetExtent = _sheetExtent;
+    final maxChildSize = keyboard > 0
+        ? 1.0
+        : sheetExtent.clamp(_collapsedSheetFactor, _maxSheetHeightFactor);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -676,85 +816,113 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
                     ),
                   ),
                 ),
-                if (keyboard > 0)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: keyboard,
-                    child: ColoredBox(color: palette.card),
-                  ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  bottom: keyboard,
+                Positioned.fill(
                   child: NotificationListener<ScrollNotification>(
-                    onNotification: _onSheetScroll,
+                    onNotification:
+                        keyboard > 0 ? (_) => false : _onSheetScroll,
                     child: DraggableScrollableSheet(
                       controller: _sheetController,
                       expand: true,
-                      initialChildSize: _sheetExtent,
+                      initialChildSize: sheetExtent,
                       minChildSize: _collapsedSheetFactor,
-                      maxChildSize: _sheetExtent,
-                      snap: true,
-                      snapAnimationDuration: const Duration(milliseconds: 180),
+                      maxChildSize: maxChildSize,
+                      snap: keyboard <= 0,
+                      snapAnimationDuration:
+                          const Duration(milliseconds: 180),
                       shouldCloseOnMinExtent: false,
                       builder: (context, scrollController) {
-                        if (!_fittedSheet) {
+                        if (!_fittedSheet && keyboard <= 0) {
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             _fitSheetToContent(
-                                sheetParentHeight, sheetBottomPad);
+                              sheetParentHeight,
+                              forKeyboard: false,
+                            );
                           });
                         }
+
                         return Material(
                           color: palette.card,
-                          elevation: keyboard > 0 ? 0 : 12,
+                          elevation: 12,
                           borderRadius: const BorderRadius.vertical(
                             top: Radius.circular(28),
                           ),
                           clipBehavior: Clip.antiAlias,
-                          child: Scrollbar(
-                            controller: scrollController,
-                            thumbVisibility: _keyboardVisible,
-                            child: SingleChildScrollView(
-                              controller: scrollController,
-                              keyboardDismissBehavior:
-                                  ScrollViewKeyboardDismissBehavior.onDrag,
-                              padding: EdgeInsets.fromLTRB(
-                                20,
-                                8,
-                                20,
-                                sheetBottomPad,
-                              ),
-                              child: Column(
-                                key: _sheetContentKey,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Center(
-                                    child: Container(
-                                      width: 72,
-                                      height: 32,
-                                      alignment: Alignment.center,
-                                      child: Container(
-                                        width: 42,
-                                        height: 4,
-                                        decoration: BoxDecoration(
-                                          color: palette.accent
-                                              .withValues(alpha: 0.35),
-                                          borderRadius:
-                                              BorderRadius.circular(99),
-                                        ),
+                          child: MediaQuery.removeViewInsets(
+                            context: context,
+                            removeBottom: true,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: Scrollbar(
+                                    controller: scrollController,
+                                    thumbVisibility: false,
+                                    child: SingleChildScrollView(
+                                      controller: scrollController,
+                                      physics:
+                                          const _KeepSheetScrollPhysics(),
+                                      keyboardDismissBehavior:
+                                          ScrollViewKeyboardDismissBehavior
+                                              .onDrag,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        8,
+                                        20,
+                                        8,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          KeyedSubtree(
+                                            key: _sheetPinnedKey,
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                _buildSheetHandle(palette),
+                                                _buildSheetHeader(
+                                                  l10n: l10n,
+                                                  t: t,
+                                                ),
+                                                _buildSheetInputSection(
+                                                  palette: palette,
+                                                  l10n: l10n,
+                                                  t: t,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          KeyedSubtree(
+                                            key: _sheetContentKey,
+                                            child: _buildSheetSecondarySection(
+                                              palette: palette,
+                                              l10n: l10n,
+                                              t: t,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),
-                                  _buildSheetContent(
-                                    palette: palette,
-                                    l10n: l10n,
-                                    t: t,
+                                ),
+                                KeyedSubtree(
+                                  key: _sheetFooterKey,
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      20,
+                                      0,
+                                      20,
+                                      sheetBottomPad,
+                                    ),
+                                    child: _buildSheetFooter(
+                                      palette: palette,
+                                      l10n: l10n,
+                                      t: t,
+                                    ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -779,17 +947,28 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     );
   }
 
-  Widget _buildSheetContent({
-    required MoodPalette palette,
+  Widget _buildSheetHandle(MoodPalette palette) {
+    return Center(
+      child: Container(
+        width: 72,
+        height: 32,
+        alignment: Alignment.center,
+        child: Container(
+          width: 42,
+          height: 4,
+          decoration: BoxDecoration(
+            color: palette.accent.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(99),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSheetHeader({
     required AppLocalizations l10n,
     required String Function(String key, String Function() fallback) t,
   }) {
-    final companionRoleId =
-        ref.watch(profileProvider).valueOrNull?.companionRoleId;
-    final isVip = ref.watch(isVipProvider);
-    final analyzingMessage =
-        _uploadStatus ?? CompanionRoles.analyzingDailyMessage(companionRoleId);
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -810,92 +989,74 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
           ),
         ),
         const SizedBox(height: 18),
-        if (_submitting)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: Column(
-              children: [
-                CircularProgressIndicator(color: palette.accent),
-                const SizedBox(height: 12),
-                Text(
-                  _uploadStatus ?? analyzingMessage,
-                  style: TextStyle(color: palette.accent),
-                ),
-              ],
-            ),
+      ],
+    );
+  }
+
+  /// 标题下方的输入主区。和正文放在同一滚动里，键盘弹出时可以上下翻，不会把面板顶飞。
+  Widget _buildSheetInputSection({
+    required MoodPalette palette,
+    required AppLocalizations l10n,
+    required String Function(String key, String Function() fallback) t,
+  }) {
+    if (_submitting) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.editing == null && !kIsWeb)
+          _StoryInputModeTabs(
+            palette: palette,
+            mode: _inputMode,
+            textLabel: t('storyTextMode', () => l10n.storyTextMode),
+            voiceLabel: t('storyVoiceMode', () => l10n.storyVoiceMode),
+            onSelect: _selectInputMode,
           )
-        else ...[
-          if (widget.editing == null && !kIsWeb)
-            _StoryInputModeTabs(
-              palette: palette,
-              mode: _inputMode,
-              textLabel: t('storyTextMode', () => l10n.storyTextMode),
-              voiceLabel: t('storyVoiceMode', () => l10n.storyVoiceMode),
-              onSelect: _selectInputMode,
-            )
-          else
-            Text(
-              _inputMode == StoryInputMode.text
-                  ? t('storyTextMode', () => l10n.storyTextMode)
-                  : t('storyVoiceMode', () => l10n.storyVoiceMode),
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: palette.primary.withValues(alpha: 0.82),
-              ),
+        else
+          Text(
+            _inputMode == StoryInputMode.text
+                ? t('storyTextMode', () => l10n.storyTextMode)
+                : t('storyVoiceMode', () => l10n.storyVoiceMode),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: palette.primary.withValues(alpha: 0.82),
             ),
-          const SizedBox(height: 12),
-          if (_inputMode == StoryInputMode.text) ...[
-            MomentNoteField(
-              controller: _noteCtrl,
-              hintText: _placeholder,
-              minLines: 6,
-              maxLines: 12,
-              enableSpeechInput: !kIsWeb,
-              fillColor: palette.primaryContainer.withValues(alpha: 0.55),
+          ),
+        const SizedBox(height: 12),
+        if (_inputMode == StoryInputMode.text)
+          MomentNoteField(
+            controller: _noteCtrl,
+            hintText: _placeholder,
+            minLines: 5,
+            maxLines: 10,
+            enableSpeechInput: !kIsWeb,
+            fillColor: palette.primaryContainer.withValues(alpha: 0.55),
+            scrollPadding: EdgeInsets.zero,
+          )
+        else if (widget.editing == null)
+          StoryVoiceInputPanel(
+            palette: palette,
+            enabled: !_submitting,
+            onRecorded: _onVoiceRecorded,
+            onMessage: (message) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(message)),
+              );
+            },
+          )
+        else if (widget.editing?.isVoice == true) ...[
+          if (_pendingVoice == null && widget.editing?.voiceUrl != null) ...[
+            StoryVoiceBubble(
+              key: ValueKey(widget.editing!.voiceUrl),
+              voiceUrl: widget.editing!.voiceUrl!,
+              durationSec: widget.editing!.voiceDuration ?? 1,
+              accentColor: palette.accent,
             ),
-            const SizedBox(height: 16),
-            MomentPhotoSection(
-              palette: palette,
-              photos: _photos,
-              onChanged: _onPhotosChanged,
-              addPhotosEnabled: isVip,
-              onAddBlocked: () => showVipRequiredDialog(
-                context,
-                message: '添加照片需要开通 VIP',
-              ),
-            ),
-            const SizedBox(height: 18),
-            PressableFeedback(
-              onTap: _canSubmit ? _submit : null,
-              child: Container(
-                height: 52,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: _canSubmit
-                        ? [palette.accent, palette.primary]
-                        : [
-                            palette.accent.withValues(alpha: 0.35),
-                            palette.primary.withValues(alpha: 0.35),
-                          ],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  widget.editing != null
-                      ? t('storySaveStory', () => l10n.storySaveStory)
-                      : t('storyRecordAndAnalyze',
-                          () => l10n.storyRecordAndAnalyze),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ] else if (widget.editing == null) ...[
+            const SizedBox(height: 12),
+          ],
+          if (!kIsWeb)
             StoryVoiceInputPanel(
               palette: palette,
               enabled: !_submitting,
@@ -907,132 +1068,156 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
                 );
               },
             ),
-            if (_pendingVoice != null) ...[
-              const SizedBox(height: 12),
-              StoryVoiceBubble(
-                key: ValueKey(_pendingVoice!.path),
-                localFilePath: _pendingVoice!.path,
-                durationSec: _pendingVoice!.durationSec,
-                accentColor: palette.accent,
-              ),
-              const SizedBox(height: 12),
-              PressableFeedback(
-                onTap: _confirmVoiceUpload,
-                child: Container(
-                  height: 52,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [palette.accent, palette.primary],
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    t('storyVoiceSend', () => l10n.storyVoiceSend),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            MomentPhotoSection(
-              palette: palette,
-              photos: _photos,
-              onChanged: _onPhotosChanged,
-              addPhotosEnabled: isVip,
-              onAddBlocked: () => showVipRequiredDialog(
-                context,
-                message: '添加照片需要开通 VIP',
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              t('storyVoiceHint', () => l10n.storyVoiceHint),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: palette.primary.withValues(alpha: 0.58),
-              ),
-            ),
-          ] else if (widget.editing?.isVoice == true) ...[
-            if (_pendingVoice == null && widget.editing?.voiceUrl != null) ...[
-              StoryVoiceBubble(
-                key: ValueKey(widget.editing!.voiceUrl),
-                voiceUrl: widget.editing!.voiceUrl!,
-                durationSec: widget.editing!.voiceDuration ?? 1,
-                accentColor: palette.accent,
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (!kIsWeb)
-              StoryVoiceInputPanel(
-                palette: palette,
-                enabled: !_submitting,
-                onRecorded: _onVoiceRecorded,
-                onMessage: (message) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(message)),
-                  );
-                },
-              ),
-            if (_pendingVoice != null) ...[
-              const SizedBox(height: 12),
-              StoryVoiceBubble(
-                key: ValueKey(_pendingVoice!.path),
-                localFilePath: _pendingVoice!.path,
-                durationSec: _pendingVoice!.durationSec,
-                accentColor: palette.accent,
-              ),
-              const SizedBox(height: 12),
-              PressableFeedback(
-                onTap: _confirmVoiceUpload,
-                child: Container(
-                  height: 52,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [palette.accent, palette.primary],
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    t('storyVoiceSend', () => l10n.storyVoiceSend),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            MomentPhotoSection(
-              palette: palette,
-              photos: _photos,
-              onChanged: _onPhotosChanged,
-              addPhotosEnabled: isVip,
-              onAddBlocked: () => showVipRequiredDialog(
-                context,
-                message: '添加照片需要开通 VIP',
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              t('storyVoiceNoRerecord', () => l10n.storyVoiceNoRerecord),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: palette.primary.withValues(alpha: 0.58),
-              ),
-            ),
-          ],
         ],
+      ],
+    );
+  }
+
+  /// 照片等次要内容，放在可滚动区。
+  Widget _buildSheetSecondarySection({
+    required MoodPalette palette,
+    required AppLocalizations l10n,
+    required String Function(String key, String Function() fallback) t,
+  }) {
+    final isVip = ref.watch(isVipProvider);
+    if (_submitting) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_inputMode == StoryInputMode.text) ...[
+          MomentPhotoSection(
+            palette: palette,
+            photos: _photos,
+            onChanged: _onPhotosChanged,
+            addPhotosEnabled: isVip,
+            onAddBlocked: () => showVipRequiredDialog(
+              context,
+              message: '添加照片需要开通 VIP',
+            ),
+          ),
+        ] else if (widget.editing == null) ...[
+          MomentPhotoSection(
+            palette: palette,
+            photos: _photos,
+            onChanged: _onPhotosChanged,
+            addPhotosEnabled: isVip,
+            onAddBlocked: () => showVipRequiredDialog(
+              context,
+              message: '添加照片需要开通 VIP',
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t('storyVoiceHint', () => l10n.storyVoiceHint),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              color: palette.primary.withValues(alpha: 0.58),
+            ),
+          ),
+        ] else if (widget.editing?.isVoice == true) ...[
+          MomentPhotoSection(
+            palette: palette,
+            photos: _photos,
+            onChanged: _onPhotosChanged,
+            addPhotosEnabled: isVip,
+            onAddBlocked: () => showVipRequiredDialog(
+              context,
+              message: '添加照片需要开通 VIP',
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t('storyVoiceNoRerecord', () => l10n.storyVoiceNoRerecord),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              color: palette.primary.withValues(alpha: 0.58),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 发送按钮钉在底部，键盘弹起时仍可点到。
+  Widget _buildSheetFooter({
+    required MoodPalette palette,
+    required AppLocalizations l10n,
+    required String Function(String key, String Function() fallback) t,
+  }) {
+    if (_submitting) return const SizedBox.shrink();
+
+    if (_inputMode == StoryInputMode.text) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: PressableFeedback(
+          onTap: _canSubmit ? _submit : null,
+          child: Container(
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: _canSubmit
+                    ? [palette.accent, palette.primary]
+                    : [
+                        palette.accent.withValues(alpha: 0.35),
+                        palette.primary.withValues(alpha: 0.35),
+                      ],
+              ),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(
+              widget.editing != null
+                  ? t('storySaveStory', () => l10n.storySaveStory)
+                  : t('storyRecordAndAnalyze',
+                      () => l10n.storyRecordAndAnalyze),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_pendingVoice == null) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 8),
+        StoryVoiceBubble(
+          key: ValueKey(_pendingVoice!.path),
+          localFilePath: _pendingVoice!.path,
+          durationSec: _pendingVoice!.durationSec,
+          accentColor: palette.accent,
+        ),
+        const SizedBox(height: 12),
+        PressableFeedback(
+          onTap: _confirmVoiceUpload,
+          child: Container(
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [palette.accent, palette.primary],
+              ),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(
+              t('storyVoiceSend', () => l10n.storyVoiceSend),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }

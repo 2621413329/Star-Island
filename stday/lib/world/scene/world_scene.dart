@@ -234,11 +234,19 @@ class WorldScene extends FlameGame implements WorldPaintHost {
     if (size.x > 0 && size.y > 0) {
       final focus = centerBoardCamera ? size / 2 : _focusPosition(size);
       final zoom = _viewZoom == 0 ? 1.0 : _viewZoom;
-      camera.viewfinder.position =
-          focus - Vector2(_viewPan.dx / zoom, _viewPan.dy / zoom);
+      if (centerBoardCamera) {
+        // 详情页缩放由外层贴图取景器负责，这里保持 1，避免和 BoardZoom 叠乘后看起来像没放大。
+        camera.viewfinder.position = focus;
+        camera.viewfinder.zoom = 1;
+      } else {
+        camera.viewfinder.position =
+            focus - Vector2(_viewPan.dx / zoom, _viewPan.dy / zoom);
+        camera.viewfinder.zoom = zoom;
+      }
+    } else if (!centerBoardCamera) {
+      camera.viewfinder.zoom = _viewZoom == 0 ? 1.0 : _viewZoom;
     }
-    camera.viewfinder.zoom = _viewZoom;
-    camera.viewfinder.angle = _viewRotation;
+    camera.viewfinder.angle = centerBoardCamera ? 0 : _viewRotation;
     if (contentDirty || WorldRenderControls.rebakeOnCamera) {
       invalidateRetainedFrame();
     } else {
@@ -371,6 +379,14 @@ bool worldVisualIdentityChanged(WorldState a, WorldState b) {
   if (levelA != levelB) return true;
   if (a.paths.length != b.paths.length) return true;
   if (a.effects.length != b.effects.length) return true;
+  // 昼夜 / 天气氛围变化也视为视觉身份变更，避免隔夜仍停在旧天空。
+  if (a.environment.skyTop != b.environment.skyTop ||
+      a.environment.skyBottom != b.environment.skyBottom ||
+      (a.environment.sunIntensity - b.environment.sunIntensity).abs() > 0.05 ||
+      a.environment.particlePreset != b.environment.particlePreset ||
+      a.environment.lifePreset != b.environment.lifePreset) {
+    return true;
+  }
   return false;
 }
 

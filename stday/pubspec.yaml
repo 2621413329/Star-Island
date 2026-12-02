@@ -1,7 +1,7 @@
 name: stday
 description: 温暖陪伴型成长记录 — 屿之迹
 publish_to: "none"
-version: 1.4.1+4
+version: 1.4.3+7
 environment:
   sdk: ">=3.3.0 <4.0.0"
 
@@ -95,6 +95,7 @@ flutter:
     - assets/images/moment_details/
     - assets/images/mood_faces/
     - assets/images/companion/base/
+    - assets/images/companion/motion/
     - assets/images/companion/times/
     - assets/images/companion/wright/
     - assets/images/auth/

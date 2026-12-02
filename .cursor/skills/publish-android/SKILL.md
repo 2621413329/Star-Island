@@ -3,12 +3,14 @@ name: publish-android
 description: >-
   打包成长小岛 Android release APK，并发布到 https://lcxxingyu.fun/download。
   用户说发布安卓、打包发布安卓、更新安卓安装包、build_release_android，
-  或要求把 APK 放到下载页时使用。
+  或要求把 APK 放到下载页时使用。Windows 只在本机调试，不随发布上传。
 ---
 
 # 发布安卓安装包
 
 用户指明发布安卓时，按下面流水线做完。不要改成别的打包参数，不要提交 git。
+
+Windows 只用于本机调试，不打开发布包，也不上传到下载页。本机调试运行 `stday/run_windows.bat`（内部是 `flutter run -d windows`）。编译依赖 `D:\VS\BuildTools` 里的 Visual Studio 生成工具。
 
 ## 固定信息
 
@@ -18,7 +20,7 @@ description: >-
 | 版本 | `stday/pubspec.yaml` 的 `version: X.Y.Z+N`，对外版本用 `X.Y.Z` |
 | 构建命令 | `flutter pub get`，然后 `flutter build apk --release --dart-define=API_BASE_URL=https://api.lcxxingyu.fun` |
 | 产物 | `stday/build/app/outputs/flutter-apk/app-release.apk` |
-| Flutter | 不在 PATH 时用 `C:\Users\123456\flutter\bin\flutter.bat` |
+| Flutter | `D:\flutter\bin\flutter.bat`。PATH 里已有 `flutter` 时用 PATH |
 | 镜像 | `PUB_HOSTED_URL=https://pub.flutter-io.cn`，`FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn` |
 | 服务器 | `root@39.106.134.222`，端口 `22` |
 | 密钥 | `C:\Users\123456\Downloads\dream.pem`。只接受 `root`，不要用 `dream` |

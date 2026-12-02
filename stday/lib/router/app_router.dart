@@ -14,6 +14,7 @@ import '../core/theme/mood_theme.dart';
 import '../design_system/island_decorations.dart';
 import '../providers/app_audio_provider.dart';
 import '../providers/app_providers.dart';
+import '../providers/island_weather_provider.dart';
 import '../providers/main_shell_tab_provider.dart';
 import '../providers/story_day_provider.dart';
 import '../features/auth/auth_page.dart';
@@ -509,6 +510,11 @@ class _MainShellState extends ConsumerState<_MainShell>
     unawaited(ref.read(appAudioControllerProvider).handleLifecycle(state));
     if (state == AppLifecycleState.resumed) {
       _scheduleDailyEntry();
+      // 每次打开 / 回前台刷新岛屿昼夜氛围。
+      enableIslandWeatherFetch(ref);
+      unawaited(
+        ref.read(islandWeatherProvider.notifier).refresh(force: true),
+      );
     }
   }
 
@@ -536,6 +542,7 @@ class _MainShellState extends ConsumerState<_MainShell>
 
     final tabIndex = widget.navigationShell.currentIndex;
     final palette = ref.watch(moodPaletteProvider);
+    final storyComposerOpen = ref.watch(storyComposerOpenProvider);
     if (ref.read(mainShellTabIndexProvider) != tabIndex) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -551,6 +558,8 @@ class _MainShellState extends ConsumerState<_MainShell>
       decoration: IslandScaffold.backgroundDecoration(palette),
       child: Scaffold(
         backgroundColor: Colors.transparent,
+        // 写日常时由输入面板自己让出键盘，主壳保持原高度，底栏也不会被顶起来。
+        resizeToAvoidBottomInset: !storyComposerOpen,
         body: widget.navigationShell,
         extendBody: true,
         bottomNavigationBar: Material(

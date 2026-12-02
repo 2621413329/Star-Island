@@ -61,6 +61,32 @@ void main() {
       );
       expect(asset, contains('study/buildings/lv03.png'));
     });
+
+    test('没有解锁时间时，预览仍跟着当前等级', () {
+      final island = StoryIslandModel(
+        id: 'test',
+        categoryId: 'study',
+        name: '学习岛',
+        currentLevel: 4,
+        growthValue: 120,
+        progressionPlan: List.generate(
+          10,
+          (index) => StoryIslandProgressLevelModel(
+            level: index + 1,
+            thresholdDay: (index + 1) * 30,
+            buildingType: '建筑${index + 1}',
+            ring: 'outer',
+          ),
+        ),
+      );
+      expect(
+        StoryIslandBuildingIcon.previewAsset(
+          categoryId: 'study',
+          island: island,
+        ),
+        contains('study/buildings/lv04.png'),
+      );
+    });
   });
 
   test('详情页建筑跟着 currentLevel，不看解锁时间', () {

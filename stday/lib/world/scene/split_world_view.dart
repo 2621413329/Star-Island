@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:flame/game.dart';
+import 'package:flame/game.dart' hide Matrix4;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -179,6 +179,8 @@ class _SplitWorldViewState extends State<SplitWorldView>
     _pointers.move(event.pointer, event.localPosition);
     if (_pointers.zoom == beforeZoom && _pointers.pan == beforePan) return;
     _publishPointerBoard();
+    // 同步外层取景器，避免只改了 host 而贴图缩放层没跟上。
+    if (mounted) setState(() {});
   }
 
   void _onPointerUp(PointerEvent event) {
@@ -360,30 +362,65 @@ class _RenderBoardZoom extends RenderProxyBox {
 
   double _zoom;
   Offset _pan;
+  final LayerHandle<TransformLayer> _transformLayer =
+      LayerHandle<TransformLayer>();
 
   double get zoom => _zoom;
   Offset get pan => _pan;
 
+  bool get _hasTransform => _zoom != 1.0 || _pan != Offset.zero;
+
   set zoom(double value) {
     if (_zoom == value) return;
+    final before = _hasTransform;
     _zoom = value;
+    if (_hasTransform != before) markNeedsCompositingBitsUpdate();
     markNeedsPaint();
   }
 
   set pan(Offset value) {
     if (_pan == value) return;
+    final before = _hasTransform;
     _pan = value;
+    if (_hasTransform != before) markNeedsCompositingBitsUpdate();
     markNeedsPaint();
   }
 
   @override
+  bool get alwaysNeedsCompositing => child != null && _hasTransform;
+
+  @override
+  void dispose() {
+    _transformLayer.layer = null;
+    super.dispose();
+  }
+
+  /// 必须用 [TransformLayer]（pushTransform），不能只改 canvas：
+  /// 子树含 repaint boundary / GameWidget 时，父级 canvas 变换不会传到合成层，
+  /// 表现为双指缩放状态在变、岛面却不动，名称气泡却跟着数学相机漂走。
+  Matrix4 _boardMatrix() {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    return Matrix4.identity()
+      ..translateByDouble(cx + _pan.dx, cy + _pan.dy, 0, 1)
+      ..scaleByDouble(_zoom, _zoom, 1.0, 1)
+      ..translateByDouble(-cx, -cy, 0, 1);
+  }
+
+  @override
   void paint(PaintingContext context, Offset offset) {
-    final canvas = context.canvas;
-    canvas.save();
-    canvas.translate(offset.dx, offset.dy);
-    applyBoardCamera(canvas, size, _zoom, 0, pan: _pan);
-    canvas.translate(-offset.dx, -offset.dy);
-    super.paint(context, offset);
-    canvas.restore();
+    if (child == null) return;
+    if (!_hasTransform) {
+      _transformLayer.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    _transformLayer.layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      _boardMatrix(),
+      super.paint,
+      oldLayer: _transformLayer.layer,
+    );
   }
 }

@@ -215,12 +215,16 @@ class _PolaroidAlbumPageState extends ConsumerState<PolaroidAlbumPage>
           count: _cards.length,
           viewportWidth: constraints.maxWidth,
         );
+        // 卡片少时仍至少铺满一屏，避免底部露出默认白色。
+        final boardHeight = board.height < constraints.maxHeight
+            ? constraints.maxHeight
+            : board.height;
         final slots = PolaroidSpread.slots(_cards.length, board);
         final cardWidth = PolaroidSpread.cardWidthFor(board.width);
         return SingleChildScrollView(
           child: SizedBox(
             width: constraints.maxWidth,
-            height: board.height,
+            height: boardHeight,
             child: AnimatedBuilder(
               animation: _enter,
               builder: (context, _) {

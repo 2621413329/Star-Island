@@ -146,6 +146,10 @@ class _TimeTravelArrivalPageState extends State<TimeTravelArrivalPage>
       IslandWeather.softCloud => '温柔多云',
       IslandWeather.overcast => '静静阴天',
       IslandWeather.drizzle => '毛毛雨',
+      IslandWeather.heavyRain => '大雨',
+      IslandWeather.storm => '暴雨',
+      IslandWeather.lightSnow => '小雪',
+      IslandWeather.heavySnow => '大雪',
       IslandWeather.windy => '微风',
     };
   }

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/constants/story_island_layout.dart';
 import '../../core/constants/story_island_size.dart';
@@ -13,6 +14,7 @@ import '../../core/constants/emotion_catalog.dart';
 import '../../core/constants/island_weather.dart';
 import '../../core/audio/app_audio_assets.dart';
 import '../../core/growth/daily_level_unlock_prompt.dart';
+import '../../core/storage/story_island_upgrade_store.dart';
 import '../../core/growth/growth_system.dart';
 import '../../core/growth/level_title_assets.dart';
 import '../../core/models/character_mood.dart';
@@ -25,6 +27,7 @@ import '../../data/models/story_island_models.dart';
 import '../../data/repositories/app_repository.dart';
 import '../../design_system/app_feedback.dart';
 import '../../design_system/island_decorations.dart';
+import '../../design_system/level_info_circle_button.dart';
 import '../../island/providers/building_unlocks_provider.dart';
 import '../../island/providers/growth_summary_provider.dart';
 import '../../island/providers/island_world_provider.dart';
@@ -40,10 +43,10 @@ import '../../world/island/painted_island_asset.dart';
 import '../../world/scene/building_tap_geometry.dart';
 import '../../world/scene/world_board_camera.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/main_shell_tab_provider.dart';
 import '../../providers/app_audio_provider.dart';
 import '../../providers/current_island_provider.dart';
 import '../../providers/island_weather_provider.dart';
-import '../../providers/main_shell_tab_provider.dart';
 import '../../providers/story_day_provider.dart';
 import '../../providers/mood_report_check_in_provider.dart';
 import '../../providers/member_provider.dart';
@@ -57,6 +60,7 @@ import '../achievement/growth_reward_actions.dart';
 import '../today/add_moment_flow.dart';
 import '../home/home_page.dart';
 import 'story_island_progress.dart';
+import 'widgets/story_island_level_roadmap_sheet.dart';
 import 'widgets/story_island_moments_dialog.dart';
 import 'widgets/story_island_static_detail_viewport.dart';
 
@@ -106,6 +110,9 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
   PolaroidCardModel? _shootingPolaroid;
   String? _polaroidLoadedIslandId;
   int? _pendingIslandGrowthDelta;
+  int? _pendingStoryLevelUp;
+  final StoryIslandUpgradeStore _storyUpgradeStore = StoryIslandUpgradeStore();
+  final Set<String> _celebratedStoryLevels = {};
   AppLifecycleState _lifecycle = AppLifecycleState.resumed;
 
   bool get _enginePaused {
@@ -255,6 +262,13 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_lifecycle == state) return;
     setState(() => _lifecycle = state);
+    if (state == AppLifecycleState.resumed) {
+      // 回前台强制刷新天气昼夜，避免隔夜仍显示夜晚背景。
+      enableIslandWeatherFetch(ref);
+      unawaited(
+        ref.read(islandWeatherProvider.notifier).refresh(force: true),
+      );
+    }
   }
 
   void _clearCompanionSpeech() {
@@ -357,7 +371,7 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
     ref.invalidate(moodReportCheckInProvider);
     ref.invalidate(buildingUnlocksProvider);
     ref.invalidate(growthSummaryProvider);
-    ref.invalidate(islandWeatherProvider);
+    await ref.read(islandWeatherProvider.notifier).refresh(force: true);
     await Future.wait([
       ref.read(growthSummaryProvider.future),
       ref.read(islandWeatherProvider.future).timeout(
@@ -372,6 +386,7 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
     if (island == null) return;
     final growthBefore = ref.read(growthSummaryProvider).valueOrNull;
     final islandGrowthBefore = island.growthValue;
+    final levelBefore = island.currentLevel;
     final saved = await showAddMomentFlow(
       context,
       ref,
@@ -385,6 +400,9 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
     final updated = _findStoryIsland(groups, island.id);
     if (updated != null && mounted) {
       final islandGrowthDelta = updated.growthValue - islandGrowthBefore;
+      if (updated.currentLevel > levelBefore) {
+        _pendingStoryLevelUp = updated.currentLevel;
+      }
       setState(() {
         _activeStoryIsland = updated;
         _pendingIslandGrowthDelta =
@@ -446,17 +464,68 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
           _storyPolaroids = list;
         }
       });
+      // 种入动画还盖着岛面时先不播升级，等它结束后再进来一次。
+      if (_showSeedAnimation) return;
       final fresh = list.where((card) {
         return card.capturedLive &&
             !_shownPolaroidIds.contains(card.id) &&
             DateTime.now().difference(card.takenAt).inMinutes < 3;
       }).toList();
-      if (fresh.isEmpty) return;
-      for (final card in fresh) {
-        _shownPolaroidIds.add(card.id);
+      if (fresh.isNotEmpty) {
+        for (final card in fresh) {
+          _shownPolaroidIds.add(card.id);
+        }
+        final newest = fresh.reduce((a, b) => a.level >= b.level ? a : b);
+        _pendingStoryLevelUp = null;
+        await _rememberStoryCelebration(islandId, newest.level);
+        _enqueueShoot(newest);
+        return;
       }
-      final newest = fresh.reduce((a, b) => a.level >= b.level ? a : b);
-      _enqueueShoot(newest);
+      await _celebrateReachedStoryLevel(islandId, list);
+    } catch (_) {}
+  }
+
+  Future<void> _celebrateReachedStoryLevel(
+    String islandId,
+    List<PolaroidCardModel> cards,
+  ) async {
+    final pendingLevel = _pendingStoryLevelUp;
+    _pendingStoryLevelUp = null;
+    final island = _activeStoryIsland?.id == islandId
+        ? _activeStoryIsland
+        : _findStoryIsland(
+            ref.read(storyIslandGroupsProvider).valueOrNull ?? const [],
+            islandId,
+          );
+    if (island == null || island.isGrowthMainIsland) return;
+    final level = pendingLevel ?? island.currentLevel;
+    if (level <= 0 || island.currentLevel < level) return;
+    final slot = StoryIslandUpgradeStore.slot(islandId, level);
+    if (_celebratedStoryLevels.contains(slot)) return;
+    _celebratedStoryLevels.add(slot);
+    if (await _storyUpgradeStore.hasCelebrated(islandId, level)) return;
+    PolaroidCardModel? card;
+    for (final item in cards) {
+      if (item.level == level) card = item;
+    }
+    if (!mounted || card == null) {
+      _celebratedStoryLevels.remove(slot);
+      return;
+    }
+    await _rememberStoryCelebration(islandId, level);
+    if (!mounted || _shownPolaroidIds.contains(card.id)) return;
+    _shownPolaroidIds.add(card.id);
+    unawaited(
+      ref.read(appAudioControllerProvider).playSfx(AppSfx.levelUp),
+    );
+    _enqueueShoot(card);
+  }
+
+  Future<void> _rememberStoryCelebration(String islandId, int level) async {
+    if (level <= 0) return;
+    _celebratedStoryLevels.add(StoryIslandUpgradeStore.slot(islandId, level));
+    try {
+      await _storyUpgradeStore.markCelebrated(islandId, level);
     } catch (_) {}
   }
 
@@ -633,6 +702,7 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
       backgroundColor:
           _isDetailVisible ? palette.gradientStart : Colors.transparent,
       extendBodyBehindAppBar: _isDetailVisible,
+      resizeToAvoidBottomInset: !ref.watch(storyComposerOpenProvider),
       body: _buildIslandScaffoldBody(
         growthAsync: growthAsync,
         palette: palette,
@@ -800,7 +870,12 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
       left: left,
       top: top,
       width: bubbleWidth,
-      child: IgnorePointer(
+      height: bubbleHeight,
+      // 必须 opaque 吞掉命中：主岛手势在下层全屏 Listener 上，
+      // 点到名称若穿透会被当成拖动，名称还会跟数学相机漂走。
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _dismissBuildingBubble,
         child: BuildingInfoBubble(
           buildingName: BuildingDisplayNames.labelFor(
             selected.definitionId,
@@ -987,9 +1062,15 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
             enableDecor: true,
             retainStaticBoard: true,
             onViewChanged: (zoom, pan) {
+              final zoomChanged = (zoom - _boardZoom).abs() > 0.001;
+              final panChanged = (pan - _boardPan).distance > 0.5;
               _boardZoom = zoom;
               _boardPan = pan;
-              if (_selectedBuilding != null && mounted) setState(() {});
+              if (_selectedBuilding != null &&
+                  mounted &&
+                  (zoomChanged || panChanged)) {
+                setState(() {});
+              }
             },
             onBuildingTap: _onMainIslandBuildingTap,
             onEmptyTap: _onMainIslandEmptyTap,
@@ -1643,6 +1724,10 @@ class _HomeGrowthLevelCard extends StatelessWidget {
       IslandWeather.softCloud => Icons.cloud_queue_rounded,
       IslandWeather.overcast => Icons.cloud_rounded,
       IslandWeather.drizzle => Icons.water_drop_rounded,
+      IslandWeather.heavyRain => Icons.grain_rounded,
+      IslandWeather.storm => Icons.thunderstorm_rounded,
+      IslandWeather.lightSnow => Icons.ac_unit_rounded,
+      IslandWeather.heavySnow => Icons.cloudy_snowing,
       IslandWeather.windy => Icons.air_rounded,
     };
   }
@@ -2104,7 +2189,7 @@ double _storyIslandCompanionScale(String sizeKind) {
 List<BuildingSnapshot> _storyIslandCardBuildings(StoryIslandModel island) {
   final out = <BuildingSnapshot>[];
   for (final level in island.progressionPlan) {
-    if (!level.unlocked) continue;
+    if (!storyIslandLevelReached(island, level)) continue;
     final lv = level.level.clamp(1, 10);
     out.add(
       BuildingSnapshot(
@@ -2285,7 +2370,10 @@ class _StoryIslandCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                storyIslandNextLevelHint(levelProgress),
+                storyIslandNextLevelHint(
+                  levelProgress,
+                  sizeKind: island.sizeKind,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
@@ -2482,6 +2570,16 @@ class _StoryIslandHudOverlay extends StatelessWidget {
                         ),
                       ),
                     ),
+                    LevelInfoCircleButton(
+                      color: palette.primary,
+                      tooltip: '等级线路',
+                      onTap: () => showStoryIslandLevelRoadmapSheet(
+                        context,
+                        island: island,
+                        palette: palette,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
                     IconButton.filledTonal(
                       onPressed: onEdit,
                       icon: const Icon(Icons.edit_calendar_rounded, size: 18),
@@ -2533,7 +2631,10 @@ class _StoryIslandHudOverlay extends StatelessWidget {
                       child: Text(
                         levelProgress.isMaxLevel
                             ? '全部建筑已解锁'
-                            : storyIslandNextLevelHint(levelProgress),
+                            : storyIslandNextLevelHint(
+                                levelProgress,
+                                sizeKind: island.sizeKind,
+                              ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -2610,6 +2711,10 @@ class _StoryIslandHudOverlay extends StatelessWidget {
       IslandWeather.softCloud => Icons.cloud_queue_rounded,
       IslandWeather.overcast => Icons.cloud_rounded,
       IslandWeather.drizzle => Icons.water_drop_rounded,
+      IslandWeather.heavyRain => Icons.grain_rounded,
+      IslandWeather.storm => Icons.thunderstorm_rounded,
+      IslandWeather.lightSnow => Icons.ac_unit_rounded,
+      IslandWeather.heavySnow => Icons.cloudy_snowing,
       IslandWeather.windy => Icons.air_rounded,
     };
   }
@@ -2638,6 +2743,10 @@ class _MainIslandHudOverlay extends StatelessWidget {
       IslandWeather.softCloud => Icons.cloud_queue_rounded,
       IslandWeather.overcast => Icons.cloud_rounded,
       IslandWeather.drizzle => Icons.water_drop_rounded,
+      IslandWeather.heavyRain => Icons.grain_rounded,
+      IslandWeather.storm => Icons.thunderstorm_rounded,
+      IslandWeather.lightSnow => Icons.ac_unit_rounded,
+      IslandWeather.heavySnow => Icons.cloudy_snowing,
       IslandWeather.windy => Icons.air_rounded,
     };
   }
@@ -2693,6 +2802,13 @@ class _MainIslandHudOverlay extends StatelessWidget {
                       icon: Icons.auto_awesome_rounded,
                       label: 'Lv.${summary.level}',
                       color: palette.accent,
+                      trailing: LevelInfoCircleButton(
+                        color: palette.accent,
+                        size: 22,
+                        tooltip: '我的等级',
+                        onTap: () =>
+                            context.push('/more/my-level?scrollTo=titles'),
+                      ),
                     ),
                     const SizedBox(width: 8),
                     _IslandHudMetric(
@@ -2783,11 +2899,13 @@ class _IslandHudMetric extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.color,
+    this.trailing,
   });
 
   final IconData icon;
   final String label;
   final Color color;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -2816,6 +2934,10 @@ class _IslandHudMetric extends StatelessWidget {
                   ),
                 ),
               ),
+              if (trailing != null) ...[
+                const SizedBox(width: 2),
+                trailing!,
+              ],
             ],
           ),
         ),
@@ -2892,7 +3014,7 @@ Future<_StoryIslandEditorResult?> _showStoryIslandEditorDialog({
             });
           }
 
-          void submit({bool deleted = false}) {
+          Future<void> submit({bool deleted = false}) async {
             if (deleted) {
               Navigator.of(context).pop(
                 _StoryIslandEditorResult(
@@ -2915,6 +3037,47 @@ Future<_StoryIslandEditorResult?> _showStoryIslandEditorDialog({
               setState(() => nameError = '已有同名岛屿「$name」，请换一个名称');
               return;
             }
+
+            final previousSize = island?.sizeKind;
+            if (island != null &&
+                previousSize != null &&
+                previousSize != sizeKind) {
+              final oldLevel = storyIslandLevelForGrowth(
+                previousSize,
+                island.growthValue,
+              );
+              final newLevel = storyIslandLevelForGrowth(
+                sizeKind,
+                island.growthValue,
+              );
+              final oldSize = storyIslandSizeOptionFor(previousSize);
+              final nextSize = storyIslandSizeOptionFor(sizeKind);
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('确认切换岛屿规模？'),
+                  content: Text(
+                    '从${oldSize.title}切换到${nextSize.title}后，'
+                    '成长值不变，但显示等级会从 Lv.$oldLevel 变为 Lv.$newLevel'
+                    '（满级分别为 Lv.${oldSize.maxLevel} / Lv.${nextSize.maxLevel}）。\n\n'
+                    '已有的拍立得不会删除或改动。',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      child: const Text('确认切换'),
+                    ),
+                  ],
+                ),
+              );
+              if (ok != true) return;
+            }
+
+            if (!context.mounted) return;
             Navigator.of(context).pop(
               _StoryIslandEditorResult(
                 name: name,
@@ -2945,7 +3108,7 @@ Future<_StoryIslandEditorResult?> _showStoryIslandEditorDialog({
                 ],
               ),
             );
-            if (ok == true) submit(deleted: true);
+            if (ok == true) unawaited(submit(deleted: true));
           }
 
           final canReorder = island != null && orderedIslands.length > 1;
@@ -3195,7 +3358,8 @@ Future<_StoryIslandEditorResult?> _showStoryIslandEditorDialog({
                           const SizedBox(height: 6),
                           Text(
                             '${selectedSize.dayHint}，'
-                            '满级需 ${selectedSize.growthTarget} 成长值',
+                            '满级需 ${selectedSize.growthTarget} 成长值'
+                            '（最高 Lv.${selectedSize.maxLevel}）',
                             style: const TextStyle(
                               fontSize: 12,
                               height: 1.45,
@@ -3328,7 +3492,7 @@ class _StoryIslandSizeTile extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '成长值上限 ${option.growthTarget}',
+                        '最高 Lv.${option.maxLevel} · 成长值 ${option.growthTarget}',
                         style: TextStyle(
                           fontSize: 12,
                           color: palette.primary.withValues(alpha: 0.62),

@@ -91,12 +91,12 @@ class PaintedIslandPits {
   /// 手绘坑位。没有单独落点的天空装饰返回 null，避免散落到草地中央。
   static Offset? placedDecor(String id) => _decor[id];
 
-  /// 副岛当前建筑：1 级在草地前左，之后每级向中部空地收一步。
+  /// 副岛当前建筑：只落在草地中部，1 级靠前，之后向岛心收一步。
   ///
-  /// 脚点始终落在草面（大约 y 0.48–0.62），不滑到沙滩或码头上。
+  /// 脚点大约在 x 0.46–0.56、y 0.48–0.58，避开沙滩、码头和岸边植物。
   static Offset storyBuilding(int level) {
     final t = (level.clamp(1, 10) - 1) / 9;
-    return Offset(0.32 + 0.16 * t, 0.62 - 0.14 * t);
+    return Offset(0.46 + 0.10 * t, 0.58 - 0.10 * t);
   }
 
   static String treeSprite(int level) {
@@ -108,31 +108,31 @@ class PaintedIslandPits {
 
   static List<StoryIslandThemeProp> themeProps(String? categoryId) {
     return switch (categoryId) {
-      // 道具贴左右岸，避开建筑从 (0.32, 0.62) 走到 (0.48, 0.48) 的那条线。
+      // 落在草地内侧。建筑脚点在 x 0.46–0.56，道具留在两侧空草上。
       'work' || 'study' => const [
-          StoryIslandThemeProp('decor/stone_01.png', Offset(0.12, 0.70)),
-          StoryIslandThemeProp('decor/wood_01.png', Offset(0.88, 0.66)),
+          StoryIslandThemeProp('decor/stone_01.png', Offset(0.28, 0.62)),
+          StoryIslandThemeProp('decor/wood_01.png', Offset(0.74, 0.58)),
         ],
       'health' || 'life' || 'emotion' || 'social' => const [
-          StoryIslandThemeProp('decor/flower_01.png', Offset(0.20, 0.60)),
-          StoryIslandThemeProp('decor/flower_02.png', Offset(0.80, 0.58)),
-          StoryIslandThemeProp('decor/bush_01.png', Offset(0.22, 0.46)),
+          StoryIslandThemeProp('decor/flower_01.png', Offset(0.26, 0.60)),
+          StoryIslandThemeProp('decor/flower_02.png', Offset(0.76, 0.56)),
+          StoryIslandThemeProp('decor/bush_01.png', Offset(0.24, 0.46)),
         ],
       'finance' || 'wealth' => const [
-          StoryIslandThemeProp('decor/wood_01.png', Offset(0.22, 0.60)),
-          StoryIslandThemeProp('decor/stone_02.png', Offset(0.88, 0.66)),
+          StoryIslandThemeProp('decor/wood_01.png', Offset(0.26, 0.60)),
+          StoryIslandThemeProp('decor/stone_02.png', Offset(0.76, 0.58)),
         ],
       'inspiration' || 'creation' => const [
-          StoryIslandThemeProp('decor/flower_field_01.png', Offset(0.22, 0.62)),
-          StoryIslandThemeProp('decor/wood_01.png', Offset(0.78, 0.54)),
+          StoryIslandThemeProp('decor/flower_field_01.png', Offset(0.26, 0.62)),
+          StoryIslandThemeProp('decor/wood_01.png', Offset(0.76, 0.48)),
         ],
       'milestone' || 'achievement' => const [
-          StoryIslandThemeProp('decor/stone_01.png', Offset(0.12, 0.70)),
-          StoryIslandThemeProp('decor/flower_03.png', Offset(0.88, 0.66)),
+          StoryIslandThemeProp('decor/stone_01.png', Offset(0.26, 0.62)),
+          StoryIslandThemeProp('decor/flower_03.png', Offset(0.76, 0.56)),
         ],
       _ => const [
-          StoryIslandThemeProp('decor/flower_01.png', Offset(0.20, 0.58)),
-          StoryIslandThemeProp('decor/bush_02.png', Offset(0.78, 0.54)),
+          StoryIslandThemeProp('decor/flower_01.png', Offset(0.26, 0.58)),
+          StoryIslandThemeProp('decor/bush_02.png', Offset(0.76, 0.50)),
         ],
     };
   }

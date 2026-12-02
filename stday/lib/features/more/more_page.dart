@@ -9,6 +9,7 @@ import '../../data/models/mood_check_in_models.dart';
 import '../../design_system/app_feedback.dart';
 import '../../design_system/island_decorations.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/main_shell_tab_provider.dart';
 import '../../island/providers/growth_summary_provider.dart';
 import '../../providers/mood_report_check_in_provider.dart';
 import '../../providers/member_provider.dart';
@@ -112,6 +113,7 @@ class MorePage extends ConsumerWidget {
         : '订阅开通';
 
     return Scaffold(
+      resizeToAvoidBottomInset: !ref.watch(storyComposerOpenProvider),
       body: IslandScaffold(
         palette: palette,
         child: SafeArea(

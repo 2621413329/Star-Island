@@ -25,6 +25,7 @@ class AppAudioController {
   bool _sessionConfigured = false;
   String? _loadedBgmAsset;
   int _bgmOpGeneration = 0;
+  int _voiceCaptureHolds = 0;
 
   Future<void> updateSettings(AppAudioSettings settings) async {
     _settings = settings;
@@ -70,6 +71,22 @@ class AppAudioController {
     }
   }
 
+  /// 麦克风开录时暂停 BGM；可嵌套，全部结束后再恢复。
+  Future<void> beginVoiceCapture() async {
+    _voiceCaptureHolds += 1;
+    if (_voiceCaptureHolds == 1) {
+      await _pauseBgm();
+    }
+  }
+
+  Future<void> endVoiceCapture() async {
+    if (_voiceCaptureHolds <= 0) return;
+    _voiceCaptureHolds -= 1;
+    if (_voiceCaptureHolds == 0) {
+      await _syncBgm();
+    }
+  }
+
   bool _isStaleBgmOp(int? expectedGeneration) {
     return expectedGeneration != null &&
         expectedGeneration != _bgmOpGeneration;
@@ -77,6 +94,11 @@ class AppAudioController {
 
   Future<void> _syncBgm({int? expectedGeneration}) async {
     if (_isStaleBgmOp(expectedGeneration)) return;
+    if (_voiceCaptureHolds > 0) {
+      if (_isStaleBgmOp(expectedGeneration)) return;
+      await _pauseBgm();
+      return;
+    }
 
     final context = _activeBgmContext;
     if (context == null || !_settings.bgmEnabled || _settings.bgmVolume <= 0) {
