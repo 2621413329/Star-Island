@@ -18,6 +18,16 @@ abstract final class StoryIslandLayout {
   /// 副岛详情小人站位：落在岛心略偏前的草面，避免沿用主岛前缘 (0.5, 0.625) 掉出岛缘。
   static const companionStandPos = Offset(0.50, 0.56);
 
+  /// 副岛详情角色宽度占岛面的比例。原先 0.112，现放大一倍。
+  static const detailCompanionWidthFactor = 0.224;
+
+  /// 副岛详情角色绘制尺寸。脚点仍用 [companionStandPos]。
+  static double detailCompanionSize(double viewportWidth, {double scale = 1}) {
+    return (viewportWidth * detailCompanionWidthFactor * scale)
+        .clamp(72.0, 168.0)
+        .toDouble();
+  }
+
   /// 首级门槛（与后端一致）；后续级距按岛屿尺寸均分。
   static const growthPerLevel = storyIslandGrowthPerLevel;
 

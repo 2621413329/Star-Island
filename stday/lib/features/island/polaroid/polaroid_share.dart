@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/constants/companion_write_asset.dart';
+import '../../../design_system/app_feedback.dart';
 import '../../../data/models/polaroid_models.dart';
 import 'polaroid_card.dart';
 import 'polaroid_island_snapshot.dart';
@@ -198,7 +199,5 @@ class PolaroidSharePoster extends StatelessWidget {
 
 void _tellShareFailed(BuildContext context) {
   if (!context.mounted) return;
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-    const SnackBar(content: Text('这张正面暂时没法分享')),
-  );
+  AppFeedback.showWeak(context, '这张正面暂时没法分享');
 }

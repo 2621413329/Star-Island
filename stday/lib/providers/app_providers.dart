@@ -215,6 +215,7 @@ class StorySeedAnimationRequest {
     this.toIslandName,
     this.fromIslandName,
     this.growthDelta,
+    this.growthCapped = false,
   });
 
   final String momentId;
@@ -223,6 +224,9 @@ class StorySeedAnimationRequest {
   final String? toIslandName;
   final String? fromIslandName;
   final int? growthDelta;
+
+  /// 这条日常记到辅岛时，当天 50 点成长值已经用完。
+  final bool growthCapped;
 }
 
 final pendingStorySeedAnimationProvider =
@@ -373,6 +377,16 @@ class TodayMomentsNotifier extends AsyncNotifier<List<DailyMomentModel>> {
     final auth = ref.read(authProvider);
     if (!auth.isLoggedIn) return [];
     return ref.read(momentRepositoryProvider).listTodayMoments();
+  }
+
+  void replaceMoment(DailyMomentModel moment) {
+    final current = state.valueOrNull;
+    if (current == null) return;
+    if (!current.any((item) => item.id == moment.id)) return;
+    state = AsyncData([
+      for (final item in current)
+        if (item.id == moment.id) moment else item,
+    ]);
   }
 
   Future<void> refresh() async {

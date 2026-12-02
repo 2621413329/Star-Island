@@ -31,6 +31,7 @@ void main() {
       StoryIslandLayout.companionStandPos.dy,
       lessThan(0.60),
     );
+    expect(StoryIslandLayout.detailCompanionSize(400), closeTo(89.6, 0.01));
   });
 
   test('building anchors share one pit that walks toward the clearing', () {

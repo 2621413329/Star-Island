@@ -139,21 +139,15 @@ class _RecordPageState extends ConsumerState<RecordPage> {
       );
       ref.invalidate(growthSummaryProvider);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已删除日常')),
-        );
+        AppFeedback.showWeak(context, '已删除日常');
       }
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('删除失败：${e.message}')),
-        );
+        AppFeedback.showWeak(context, '删除失败：${e.message}');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('删除失败：$e')),
-        );
+        AppFeedback.showWeak(context, '删除失败：$e');
       }
     }
   }

@@ -10,6 +10,7 @@ import '../../core/growth/growth_system.dart';
 import '../../core/growth/today_mood_display.dart';
 import '../../core/layout/app_layout.dart';
 import '../../core/theme/mood_theme.dart';
+import '../../design_system/app_feedback.dart';
 import '../../design_system/island_chip.dart';
 import '../../design_system/island_decorations.dart';
 import '../../design_system/adaptive_viewport.dart';
@@ -83,9 +84,7 @@ class _LandingPageState extends ConsumerState<LandingPage> {
       final profile = profileAsync.valueOrNull;
       if (profile == null) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('暂时无法连接服务器，请稍后重试')),
-        );
+        AppFeedback.showWeak(context, '暂时无法连接服务器，请稍后重试');
         return;
       }
       if (!mounted) return;

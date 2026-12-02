@@ -144,6 +144,21 @@ class StoryDayViewNotifier extends AsyncNotifier<StoryDayViewState> {
     final day = ref.read(selectedStoryDayProvider);
     await loadDay(day);
   }
+
+  /// 改岛后立刻替换当天列表里的这一条，避免返回详情仍读到旧归属。
+  void replaceMoment(DailyMomentModel moment) {
+    final current = state.valueOrNull;
+    if (current == null) return;
+    if (!current.moments.any((item) => item.id == moment.id)) return;
+    state = AsyncData(
+      current.copyWith(
+        moments: [
+          for (final item in current.moments)
+            if (item.id == moment.id) moment else item,
+        ],
+      ),
+    );
+  }
 }
 
 /// 日常增删改后刷新对应日期列表（历史日期与今天均适用）。

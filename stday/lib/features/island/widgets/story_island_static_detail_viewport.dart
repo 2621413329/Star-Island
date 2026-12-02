@@ -490,10 +490,11 @@ class _StoryIslandCompanionImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 副岛详情略小于主岛 cozy 比例，避免压过建筑；脚点对齐岛面站位。
-    final size = (viewportSize.width * 0.112 * character.scale)
-        .clamp(36.0, 84.0)
-        .toDouble();
+    // 副岛详情角色比原先大一倍，脚点仍对齐岛面站位。
+    final size = StoryIslandLayout.detailCompanionSize(
+      viewportSize.width,
+      scale: character.scale,
+    );
     final boxH = size * 1.15;
     final foot = PaintedIslandAsset.plateToCanvas(
       character.normalizedPos,

@@ -42,29 +42,51 @@ List<String> momentGrowthPoints(DailyMomentModel moment) {
 }
 
 /// 日常存放的具体岛屿展示名，例如「高考岛」。
+/// 已保存的岛屿编号优先于缓存里的旧名字，避免改岛后详情仍显示上一座岛。
 String storyIslandDisplayLabel(
   DailyMomentModel moment, {
   Iterable<StoryIslandCategoryModel> groups = const [],
 }) {
-  var name = moment.visualPayload['story_island_name'] as String?;
-  if (name == null || name.trim().isEmpty) {
-    final islandId = moment.storyIslandId ??
-        moment.visualPayload['story_island_id'] as String?;
-    if (islandId != null) {
-      for (final group in groups) {
-        for (final island in group.islands) {
-          if (island.id == islandId) {
-            name = island.name;
-            break;
-          }
+  final islandId = moment.storyIslandId ??
+      moment.visualPayload['story_island_id'] as String?;
+  if (islandId != null && islandId.isNotEmpty) {
+    for (final group in groups) {
+      for (final island in group.islands) {
+        if (island.id == islandId) {
+          return formatStoryIslandName(island.name);
         }
       }
     }
   }
-  if (name == null || name.trim().isEmpty) return '未选择';
-  final trimmed = name.trim();
+  return formatStoryIslandName(
+    moment.visualPayload['story_island_name'] as String?,
+  );
+}
+
+String formatStoryIslandName(String? name) {
+  final trimmed = name?.trim() ?? '';
+  if (trimmed.isEmpty) return '未选择';
   if (trimmed.endsWith('岛')) return trimmed;
   return '$trimmed岛';
+}
+
+/// 把一条日常标成刚选中的岛，详情和列表不用等下一次整页刷新。
+DailyMomentModel momentAssignedToIsland(
+  DailyMomentModel moment, {
+  required String islandId,
+  required String islandName,
+  String? categoryId,
+}) {
+  final visual = Map<String, dynamic>.from(moment.visualPayload);
+  visual['story_island_id'] = islandId;
+  visual['story_island_name'] = islandName;
+  if (categoryId != null && categoryId.isNotEmpty) {
+    visual['story_island_category_id'] = categoryId;
+  }
+  return moment.copyWith(
+    storyIslandId: islandId,
+    visualPayload: visual,
+  );
 }
 
 String momentDisplayTitle(DailyMomentModel moment) {

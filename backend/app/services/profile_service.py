@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from loguru import logger
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.exceptions.business import BusinessException
 from app.config.story_island_buildings import story_island_building_type
@@ -125,14 +126,14 @@ STORY_ISLAND_SIZE_MAX_LEVELS = {
 
 STORY_ISLAND_DAILY_TASK_GROWTH_CAP = 15
 USER_DAILY_MAIN_TASK_XP_CAP = 15
-STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP = 20
+STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP = 50
 USER_DAILY_MOMENT_XP_CAP = 20
 STORY_ISLAND_TASK_GROWTH_DELTA = 5
 STORY_ISLAND_MOMENT_GROWTH_DELTA = 10
 XP_SOURCE_MAIN_TASK = "main_island_task"
 XP_SOURCE_MOMENT = "moment_placement"
 
-# 首级门槛：第一条日常入驻即可到 Lv1；后续级距按尺寸均分到 growth_target。
+# 首级门槛仍是 30。每条辅岛日常 +10，当天最多 50；后续级距按尺寸均分到 growth_target。
 STORY_ISLAND_GROWTH_PER_LEVEL = 30
 STORY_ISLAND_MAX_LEVEL_GROWTH = STORY_ISLAND_SIZE_TARGETS["large"]
 
@@ -599,6 +600,15 @@ class ProfileService:
             updated_at=saved.updated_at,
         )
 
+    @staticmethod
+    def _stamp_moment_story_island(moment: DailyMoment, island: StoryIsland) -> None:
+        visual = dict(moment.visual_payload or {})
+        visual["story_island_id"] = str(island.id)
+        visual["story_island_name"] = island.name
+        visual["story_island_category_id"] = island.category_id
+        moment.visual_payload = visual
+        flag_modified(moment, "visual_payload")
+
     async def assign_moment_story_island(
         self,
         user_id: uuid.UUID,
@@ -615,11 +625,7 @@ class ProfileService:
             raise BusinessException("岛屿不存在或不可用", 404)
         previous_island_id = moment.story_island_id
         moment.story_island_id = island.id
-        visual = dict(moment.visual_payload or {})
-        visual["story_island_id"] = str(island.id)
-        visual["story_island_name"] = island.name
-        visual["story_island_category_id"] = island.category_id
-        moment.visual_payload = visual
+        self._stamp_moment_story_island(moment, island)
         saved = await self.moment_repo.save(moment)
         await self._apply_moment_user_xp_grant(
             user_id,
@@ -627,7 +633,10 @@ class ProfileService:
             previous_island_id=previous_island_id,
             new_island_id=island.id,
         )
-        return saved
+        # 成长值回写会再存一次日常，这里把目标岛再写回去，避免详情读到旧岛名。
+        saved.story_island_id = island.id
+        self._stamp_moment_story_island(saved, island)
+        return await self.moment_repo.save(saved)
 
     async def create_story_island_task(
         self,
@@ -870,50 +879,13 @@ class ProfileService:
         island_id: uuid.UUID,
         delta: int,
     ) -> None:
-        """日常离开辅岛时处理今日成长。
+        """这条日常离开辅岛时，扣回它自己加上的成长值。
 
-        岛上今天还留着别的日常、且它们没拿过成长值：把这一份记到最早的那条上，
-        成长值和已经拍的拍立得都不动。否则从岛上扣回；等级掉下去时，
-        拍立得同步会删掉因此多出来的照片。
+        别的日常各自带着自己的 10 点，不把这一份转给它们。
+        等级掉下去时，拍立得会一起退回。
         """
-        if delta <= 0:
-            return
-        from app.services.polaroid_rules import side_island_keeps_daily_grant
-
-        others = await self._other_moments_on_island_date(
-            user_id,
-            island_id,
-            moment.moment_date,
-            exclude_moment_id=moment.id,
-        )
-        other_grant = 0
-        for other in others:
-            payload = other.visual_payload or {}
-            if isinstance(payload, dict):
-                other_grant += int(payload.get("story_island_growth_delta") or 0)
-        if side_island_keeps_daily_grant(len(others), other_grant):
-            holder = min(others, key=lambda item: item.created_at)
-            payload = dict(holder.visual_payload or {})
-            payload["story_island_growth_delta"] = delta
-            holder.visual_payload = payload
-            await self.moment_repo.save(holder)
-            return
+        del moment
         await self._subtract_moment_growth_from_island(user_id, island_id, delta)
-
-    async def _other_moments_on_island_date(
-        self,
-        user_id: uuid.UUID,
-        island_id: uuid.UUID,
-        moment_date: date,
-        *,
-        exclude_moment_id: uuid.UUID,
-    ) -> list[DailyMoment]:
-        moments = await self.moment_repo.list_by_user_and_date(user_id, moment_date)
-        return [
-            item
-            for item in moments
-            if item.id != exclude_moment_id and item.story_island_id == island_id
-        ]
 
     async def _subtract_moment_growth_from_island(
         self,
@@ -993,6 +965,7 @@ class ProfileService:
             )
 
         island_growth_delta = 0
+        growth_capped = False
         if self.story_island_repo:
             island = await self.story_island_repo.get_by_id_and_user(new_island_id, user_id)
             if island and not island.is_archived and not self._is_growth_main_island(island):
@@ -1008,6 +981,10 @@ class ProfileService:
                 island_growth_delta = story_island_moment_growth_grant(
                     previous_growth,
                     earned_today=earned_island_today,
+                )
+                growth_capped = (
+                    island_growth_delta <= 0
+                    and earned_island_today >= STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP
                 )
                 island_growth_delta = self._clamp_story_island_total_growth(
                     island,
@@ -1025,8 +1002,13 @@ class ProfileService:
 
         if island_growth_delta > 0:
             visual["story_island_growth_delta"] = island_growth_delta
+            visual.pop("story_island_growth_capped", None)
         else:
             visual.pop("story_island_growth_delta", None)
+            if growth_capped:
+                visual["story_island_growth_capped"] = True
+            else:
+                visual.pop("story_island_growth_capped", None)
         visual["user_xp_grant_delta"] = xp_delta
         moment.visual_payload = visual
         await self.moment_repo.save(moment)

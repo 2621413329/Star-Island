@@ -248,6 +248,36 @@ class DailyMomentModel {
 
   String? get performanceHint => visualPayload['performance_hint'] as String?;
 
+  DailyMomentModel copyWith({
+    String? storyIslandId,
+    Map<String, dynamic>? visualPayload,
+  }) {
+    return DailyMomentModel(
+      id: id,
+      eventTags: eventTags,
+      emotionTag: emotionTag,
+      primaryTag: primaryTag,
+      secondaryTags: secondaryTags,
+      growthPoints: growthPoints,
+      aiEmotion: aiEmotion,
+      storyIslandId: storyIslandId ?? this.storyIslandId,
+      companionScene: companionScene,
+      companionPose: companionPose,
+      momentDate: momentDate,
+      createdAt: createdAt,
+      clientEventId: clientEventId,
+      note: note,
+      contentType: contentType,
+      voiceUrl: voiceUrl,
+      voiceDuration: voiceDuration,
+      voiceSize: voiceSize,
+      speechStatus: speechStatus,
+      speechText: speechText,
+      visualPayload: visualPayload ?? this.visualPayload,
+      photos: photos,
+    );
+  }
+
   factory DailyMomentModel.fromJson(Map<String, dynamic> json) {
     return DailyMomentModel(
       id: '${json['id']}',

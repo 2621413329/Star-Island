@@ -9,6 +9,7 @@ import '../../core/constants/companion_roles.dart';
 import '../../core/models/user_companion.dart';
 import '../../core/theme/app_fonts.dart';
 import '../../core/utils/companion_base_expression.dart';
+import '../../design_system/app_feedback.dart';
 import '../../design_system/island_decorations.dart';
 import '../../design_system/user_companion_view.dart';
 import '../../providers/app_providers.dart';
@@ -67,16 +68,13 @@ class _CompanionShowcasePageState extends ConsumerState<CompanionShowcasePage> {
         _changingRole = false;
         _previewRoleId = null;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('已更换为 ${CompanionRoles.nameFor(roleId)}'),
-        ),
+      AppFeedback.showWeak(
+        context,
+        '已更换为 ${CompanionRoles.nameFor(roleId)}',
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      AppFeedback.showWeak(context, e.message);
     } finally {
       if (mounted) setState(() => _savingRole = false);
     }

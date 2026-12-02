@@ -140,15 +140,11 @@ class SettingsPage extends ConsumerWidget {
       context.go('/welcome');
     } on ApiException catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        AppFeedback.showWeak(context, e.message);
       }
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text(networkErrorMessage)),
-        );
+        AppFeedback.showWeak(context, networkErrorMessage);
       }
     }
   }

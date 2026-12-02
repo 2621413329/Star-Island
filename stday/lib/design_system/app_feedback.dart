@@ -9,17 +9,21 @@ abstract final class AppFeedback {
   static OverlayEntry? _weakEntry;
   static Timer? _weakDismissTimer;
   static DateTime? _lastWeakAt;
+  static String? _lastWeakMessage;
 
   static const _weakCooldown = Duration(milliseconds: 2500);
-  static const _weakVisible = Duration(milliseconds: 1800);
+  static const _weakVisible = Duration(milliseconds: 2200);
 
-  /// 弱提示：顶部轻量 Toast，自动消失；冷却期内多次同步只展示一次。
+  /// 弱提示：顶部轻量 Toast，自动消失。同一句在冷却期内只展示一次。
   static void showWeak(BuildContext context, String message) {
     final now = DateTime.now();
-    if (_lastWeakAt != null && now.difference(_lastWeakAt!) < _weakCooldown) {
+    if (_lastWeakMessage == message &&
+        _lastWeakAt != null &&
+        now.difference(_lastWeakAt!) < _weakCooldown) {
       return;
     }
     _lastWeakAt = now;
+    _lastWeakMessage = message;
     _dismissWeak();
 
     final overlay = Overlay.of(context, rootOverlay: true);

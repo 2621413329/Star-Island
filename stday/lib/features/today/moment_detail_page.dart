@@ -1,9 +1,9 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../core/constants/companion_roles.dart';
+import '../../core/constants/story_island_size.dart';
 import '../../core/constants/emotion_catalog.dart';
 import '../../core/utils/moment_tags.dart';
 import '../../design_system/moment_tag_chips.dart';
@@ -119,6 +119,23 @@ class _MomentDetailPageState extends ConsumerState<MomentDetailPage> {
               momentId: _moment.id,
               storyIslandId: selectedId,
             );
+    String? categoryId;
+    for (final group in groups) {
+      for (final island in group.islands) {
+        if (island.id == selectedId) categoryId = group.id;
+      }
+    }
+    final assigned = momentAssignedToIsland(
+      updated,
+      islandId: selectedId,
+      islandName: selectedName.isEmpty
+          ? (updated.visualPayload['story_island_name'] as String? ?? '')
+          : selectedName,
+      categoryId: categoryId,
+    );
+    ref.read(storyDayViewProvider.notifier).replaceMoment(assigned);
+    ref.read(todayMomentsProvider.notifier).replaceMoment(assigned);
+    setState(() => _moment = assigned);
     ref.read(pendingStorySeedAnimationProvider.notifier).state =
         StorySeedAnimationRequest(
       momentId: _moment.id,
@@ -126,11 +143,45 @@ class _MomentDetailPageState extends ConsumerState<MomentDetailPage> {
       fromIslandName: previousName,
       toIslandId: selectedId,
       toIslandName: selectedName.isEmpty ? null : selectedName,
+      growthCapped: storyIslandGrowthWasCapped(assigned.visualPayload),
     );
-    setState(() => _moment = updated);
     await ref.read(storyIslandGroupsProvider.notifier).refresh();
+    await refreshAfterMomentMutation(
+      ref,
+      momentDay: momentCalendarDate(assigned),
+    );
     if (!mounted) return;
-    context.go('/island');
+    final fresh = _momentFromCaches(assigned.id);
+    final synced = fresh != null && fresh.storyIslandId == selectedId
+        ? momentAssignedToIsland(
+            fresh,
+            islandId: selectedId,
+            islandName: selectedName.isEmpty
+                ? (fresh.visualPayload['story_island_name'] as String? ?? '')
+                : selectedName,
+            categoryId: categoryId,
+          )
+        : assigned;
+    ref.read(storyDayViewProvider.notifier).replaceMoment(synced);
+    ref.read(todayMomentsProvider.notifier).replaceMoment(synced);
+    setState(() => _moment = synced);
+    final placedName = selectedName.isEmpty
+        ? '新的岛屿'
+        : formatStoryIslandName(selectedName);
+    AppFeedback.showWeak(
+      context,
+      storyIslandGrowthWasCapped(synced.visualPayload)
+          ? '已放入$placedName。这座辅岛今天的成长值已到 $storyIslandDailyMomentGrowthCap 点上限，这条不会再增加成长值'
+          : '已放入$placedName',
+    );
+  }
+
+  DailyMomentModel? _momentFromCaches(String id) {
+    final day = ref.read(storyDayViewProvider).valueOrNull?.moments;
+    final fromDay = day?.where((item) => item.id == id).firstOrNull;
+    if (fromDay != null) return fromDay;
+    final today = ref.read(todayMomentsProvider).valueOrNull;
+    return today?.where((item) => item.id == id).firstOrNull;
   }
 
   Future<void> _openEdit() async {

@@ -11,6 +11,7 @@ import '../../core/speech/speech_note_merge.dart';
 import '../../core/voice/story_voice_recorder.dart';
 import '../../core/voice/voice_file_io_export.dart';
 import '../../data/repositories/app_repository.dart';
+import '../../design_system/app_feedback.dart';
 import '../../design_system/pressable_feedback.dart';
 import '../../providers/app_audio_provider.dart';
 import 'widgets/speech_dictation_overlay.dart';
@@ -222,11 +223,7 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
 
   void _showSpeechMessage(String message) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context) ??
-        ScaffoldMessenger.maybeOf(
-          Navigator.of(context, rootNavigator: true).context,
-        );
-    messenger?.showSnackBar(SnackBar(content: Text(message)));
+    AppFeedback.showWeak(context, message);
   }
 
   String _speechErrorMessage(ApiException error) {

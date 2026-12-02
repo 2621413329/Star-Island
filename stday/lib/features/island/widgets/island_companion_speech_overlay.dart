@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/story_island_layout.dart';
 import '../../../core/theme/mood_theme.dart';
 import '../../../design_system/companion_speech_bubble.dart';
 import '../../../world/behaviors/protagonist_behavior.dart';
@@ -42,15 +43,20 @@ class IslandCompanionSpeechOverlay extends StatelessWidget {
     Rect? islandFrame,
     Offset? characterBase,
   }) {
-    const defaultBase = ProtagonistBehavior.defaultBase;
-    final base = characterBase ?? defaultBase;
+    final sideIsland = islandFrame != null;
+    final base = characterBase ??
+        (sideIsland
+            ? StoryIslandLayout.companionStandPos
+            : ProtagonistBehavior.defaultBase);
     final space = islandFrame?.size ?? size;
     final origin = islandFrame?.topLeft ?? Offset.zero;
-    final charSize = _companionCharSize(space.width);
+    final charSize = sideIsland
+        ? StoryIslandLayout.detailCompanionSize(space.width)
+        : _companionCharSize(space.width);
     final charHeight = charSize * 1.15;
     final groundY =
         origin.dy + PaintedIslandAsset.plateToCanvas(base, space).dy;
-    return groundY - charHeight * 0.88;
+    return groundY - (sideIsland ? charHeight : charHeight * 0.88);
   }
 
   @override

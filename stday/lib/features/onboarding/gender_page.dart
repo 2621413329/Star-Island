@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/layout/app_layout.dart';
+import '../../design_system/app_feedback.dart';
 import '../../design_system/island_chip.dart';
 import '../../design_system/island_decorations.dart';
 import '../../providers/app_providers.dart';
@@ -35,9 +36,7 @@ class _GenderPageState extends ConsumerState<GenderPage> {
       context.go('/records');
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      AppFeedback.showWeak(context, e.message);
     } finally {
       if (mounted) setState(() => _loading = false);
     }

@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/achievement/growth_reward_actions.dart';
 import '../../core/audio/app_audio_assets.dart';
 import '../../core/constants/moment_limits.dart';
+import '../../core/constants/story_island_size.dart';
 import '../../core/constants/companion_roles.dart';
 import '../../core/l10n/l10n_extension.dart';
 import '../../core/l10n/locale_controller.dart';
@@ -19,6 +20,7 @@ import '../../core/voice/story_voice_recorder.dart';
 import '../../core/voice/voice_file_io_export.dart';
 import '../../data/models/profile_models.dart';
 import '../../data/repositories/app_repository.dart';
+import '../../design_system/app_feedback.dart';
 import '../../design_system/pressable_feedback.dart';
 import '../shared/widgets/mood_companion_loading.dart';
 import '../../island/providers/growth_summary_provider.dart';
@@ -512,21 +514,15 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
       _submittedSuccessfully = true;
       _exitHandled = true;
       if (photoWarning != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(photoWarning)),
-        );
+        AppFeedback.showWeak(context, photoWarning);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.storyVoiceSaved)),
-        );
+        AppFeedback.showWeak(context, context.l10n.storyVoiceSaved);
         Navigator.of(context).pop(true);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.saveFailed(e.toString()))),
-        );
+        AppFeedback.showWeak(context, context.l10n.saveFailed(e.toString()));
       }
     } finally {
       if (mounted) {
@@ -581,21 +577,15 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
       _exitHandled = true;
       WriteStoryDraftStore.clear();
       if (photoWarning != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(photoWarning)),
-        );
+        AppFeedback.showWeak(context, photoWarning);
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.storyVoiceSaved)),
-        );
+        AppFeedback.showWeak(context, context.l10n.storyVoiceSaved);
         Navigator.of(context).pop(true);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.saveFailed(e.toString()))),
-        );
+        AppFeedback.showWeak(context, context.l10n.saveFailed(e.toString()));
       }
     } finally {
       if (mounted) {
@@ -629,9 +619,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     final granted = await recorder.ensurePermission(
       onMessage: (message) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message)),
-        );
+        AppFeedback.showWeak(context, message);
       },
     );
     await recorder.dispose();
@@ -680,17 +668,13 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
       _noteCtrl.clear();
       _photos = const [];
       if (photoWarning != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(photoWarning)),
-        );
+        AppFeedback.showWeak(context, photoWarning);
       }
       await ref.read(appAudioControllerProvider).playSfx(AppSfx.momentSaved);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.saveFailed(e.toString()))),
-        );
+        AppFeedback.showWeak(context, context.l10n.saveFailed(e.toString()));
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -727,10 +711,12 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
           }
         }
       }
-      await ref.read(momentRepositoryProvider).updateMomentStoryIsland(
-            momentId: moment.id,
-            storyIslandId: selectedId,
-          );
+      final placed =
+          await ref.read(momentRepositoryProvider).updateMomentStoryIsland(
+                momentId: moment.id,
+                storyIslandId: selectedId,
+              );
+      final growthCapped = storyIslandGrowthWasCapped(placed.visualPayload);
       await _refreshAfterMomentSaved(targetDay: widget.targetDay);
       await ref.read(storyIslandGroupsProvider.notifier).refresh();
       ref.invalidate(growthSummaryProvider);
@@ -748,6 +734,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
         fromIslandId: previousId,
         toIslandId: selectedId,
         toIslandName: selectedIslandName.isEmpty ? null : selectedIslandName,
+        growthCapped: growthCapped,
       );
       if (mounted) context.go('/island');
     } catch (_) {
@@ -767,10 +754,12 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     try {
       final growthBefore = ref.read(growthSummaryProvider).valueOrNull;
       final previousId = moment.storyIslandId;
-      await ref.read(momentRepositoryProvider).updateMomentStoryIsland(
-            momentId: moment.id,
-            storyIslandId: forcedId,
-          );
+      final placed =
+          await ref.read(momentRepositoryProvider).updateMomentStoryIsland(
+                momentId: moment.id,
+                storyIslandId: forcedId,
+              );
+      final growthCapped = storyIslandGrowthWasCapped(placed.visualPayload);
       await _refreshAfterMomentSaved(targetDay: widget.targetDay);
       await ref.read(storyIslandGroupsProvider.notifier).refresh();
       ref.invalidate(growthSummaryProvider);
@@ -788,6 +777,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
         fromIslandId: previousId,
         toIslandId: forcedId,
         toIslandName: widget.forcedStoryIslandName,
+        growthCapped: growthCapped,
       );
     } catch (_) {
       // 强制归属失败不阻断日常保存，避免用户内容丢失。
@@ -1068,9 +1058,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
             onRecorded: _onVoiceRecorded,
             onMessage: (message) {
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(message)),
-              );
+              AppFeedback.showWeak(context, message);
             },
           )
         else if (widget.editing?.isVoice == true) ...[
@@ -1090,9 +1078,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
               onRecorded: _onVoiceRecorded,
               onMessage: (message) {
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(message)),
-                );
+                AppFeedback.showWeak(context, message);
               },
             ),
         ],

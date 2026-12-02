@@ -6,6 +6,7 @@ import '../../core/models/reminder_record.dart';
 import '../../core/notifications/story_reminder_service.dart';
 import '../../core/theme/mood_theme.dart';
 import '../../data/repositories/app_repository.dart';
+import '../../design_system/app_feedback.dart';
 import '../../design_system/healing_jelly_button.dart';
 import '../../design_system/island_decorations.dart';
 import '../../design_system/reminder_icon_asset_catalog.dart';
@@ -79,33 +80,23 @@ class _ReminderSettingsPageState extends ConsumerState<ReminderSettingsPage> {
           await ref.read(storyReminderServiceProvider).pendingReminderCount();
       if (mounted && snackMessage != null) {
         final extra = _scheduleHint(status, pending);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              status.notificationsGranted
-                  ? '$snackMessage$extra'
-                  : '$snackMessage（请在系统设置中允许通知权限）',
-            ),
-          ),
+        AppFeedback.showWeak(
+          context,
+          status.notificationsGranted
+              ? '$snackMessage$extra'
+              : '$snackMessage（请在系统设置中允许通知权限）',
         );
       } else if (mounted && !status.notificationsGranted && _masterEnabled) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('提醒已保存，但通知权限未开启，请在系统设置中允许')),
-        );
+        AppFeedback.showWeak(context, '提醒已保存，但通知权限未开启，请在系统设置中允许');
       } else if (mounted && _masterEnabled && pending == 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '提醒已保存，但系统未成功注册定时推送${_scheduleHint(status, pending)}',
-            ),
-          ),
+        AppFeedback.showWeak(
+          context,
+          '提醒已保存，但系统未成功注册定时推送${_scheduleHint(status, pending)}',
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('保存失败：$e')),
-        );
+        AppFeedback.showWeak(context, '保存失败：$e');
       }
     } finally {
       if (mounted) setState(() => _saving = false);

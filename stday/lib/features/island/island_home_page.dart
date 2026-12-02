@@ -403,6 +403,8 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
       if (updated.currentLevel > levelBefore) {
         _pendingStoryLevelUp = updated.currentLevel;
       }
+      final growthCapped = islandGrowthDelta <= 0 &&
+          _sideIslandHitDailyGrowthCap(updated.id);
       setState(() {
         _activeStoryIsland = updated;
         _pendingIslandGrowthDelta =
@@ -412,6 +414,7 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
           toIslandId: updated.id,
           toIslandName: updated.name,
           growthDelta: islandGrowthDelta > 0 ? islandGrowthDelta : null,
+          growthCapped: growthCapped,
         );
         _showSeedAnimation = true;
       });
@@ -434,6 +437,8 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
     _pendingIslandGrowthDelta = null;
     if (islandGrowth != null && islandGrowth > 0) {
       _showStoryIslandGrowthFeedback(islandGrowth);
+    } else if (request?.growthCapped == true) {
+      _showStoryIslandGrowthCapFeedback();
     }
     final islandId = request?.toIslandId;
     if (islandId != null) {
@@ -1279,6 +1284,33 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
         ref.read(appAudioControllerProvider).playSfx(AppSfx.taskComplete),
       ),
     );
+  }
+
+  DateTime? _growthCapNoticeAt;
+
+  void _showStoryIslandGrowthCapFeedback() {
+    final now = DateTime.now();
+    if (_growthCapNoticeAt != null &&
+        now.difference(_growthCapNoticeAt!) < const Duration(seconds: 4)) {
+      return;
+    }
+    _growthCapNoticeAt = now;
+    AppFeedback.showStrong(
+      context,
+      message: '今日成长已达上限',
+      subtitle: '这座辅岛每天最多增加 $storyIslandDailyMomentGrowthCap 点，这条日常不会再提升等级',
+    );
+  }
+
+  bool _sideIslandHitDailyGrowthCap(String islandId) {
+    final moments = ref.read(todayMomentsProvider).valueOrNull ?? const [];
+    for (final moment in moments) {
+      if (moment.storyIslandId == islandId &&
+          storyIslandGrowthWasCapped(moment.visualPayload)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void _bootstrapCurrentIslandIfNeeded(

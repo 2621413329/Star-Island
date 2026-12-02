@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import '../../core/constants/story_island_layout.dart';
 import '../island/painted_island_asset.dart';
 import 'protagonist_behavior.dart';
 
@@ -60,21 +61,28 @@ class CompanionHitTest {
     return Rect.fromLTWH(islandLeft, islandTop, islandW, islandH);
   }
 
-  static Rect storyIslandCompanionHitRect(
-    Size screenSize, {
-    bool cozyHero = true,
-  }) {
+  static Rect storyIslandCompanionHitRect(Size screenSize) {
     final frame = storyIslandDetailFrame(screenSize);
-    final local = hitRect(Size(frame.width, frame.height), cozyHero: cozyHero);
+    final space = Size(frame.width, frame.height);
+    final charSize = StoryIslandLayout.detailCompanionSize(space.width);
+    final boxH = charSize * 1.15;
+    final ground = PaintedIslandAsset.plateToCanvas(
+      StoryIslandLayout.companionStandPos,
+      space,
+    );
+    final local = Rect.fromLTWH(
+      ground.dx - charSize / 2,
+      ground.dy - boxH,
+      charSize,
+      boxH,
+    );
     return local.shift(frame.topLeft);
   }
 
   static bool containsStoryIslandDetailTap(
     Offset screenLocal,
-    Size screenSize, {
-    bool cozyHero = true,
-  }) {
-    return storyIslandCompanionHitRect(screenSize, cozyHero: cozyHero)
-        .contains(screenLocal);
+    Size screenSize,
+  ) {
+    return storyIslandCompanionHitRect(screenSize).contains(screenLocal);
   }
 }

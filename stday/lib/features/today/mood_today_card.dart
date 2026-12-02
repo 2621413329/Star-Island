@@ -7,6 +7,7 @@ import '../../core/growth/growth_system.dart';
 import '../../core/storage/daily_mood_prompt_store.dart';
 import '../../core/theme/mood_theme.dart';
 import '../../core/utils/moment_date_groups.dart';
+import '../../design_system/app_feedback.dart';
 import '../../design_system/companion_loading.dart';
 import '../../design_system/island_decorations.dart';
 import '../../design_system/mood_face_icon.dart';
@@ -207,11 +208,7 @@ class _MoodEditSheetState extends ConsumerState<_MoodEditSheet> {
   void _showFailure(String message) {
     if (!mounted) return;
     setState(() => _saving = false);
-    final messenger = ScaffoldMessenger.maybeOf(context) ??
-        ScaffoldMessenger.maybeOf(
-          Navigator.of(context, rootNavigator: true).context,
-        );
-    messenger?.showSnackBar(SnackBar(content: Text(message)));
+    AppFeedback.showWeak(context, message);
   }
 
   @override

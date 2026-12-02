@@ -96,7 +96,7 @@ class _StoryIslandLevelRoadmapSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '每天每个辅岛只有第一条日常增加成长值，新写或从别的岛挪来都算。挪走后原岛扣回；若因此升过级并拍了拍立得，等级和照片会一起退回。今天还没写过的岛会再加上。',
+                        storyIslandDailyGrowthHint,
                         style: TextStyle(
                           color: palette.primary.withValues(alpha: 0.46),
                           fontSize: 11,

@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 /// 每日上限：副岛待办成长 15；日常入驻用户经验 20。
-/// 辅岛日常成长不按 20 累计：每个辅岛每天只有第一条日常加一次。
+/// 辅岛日常成长按条累计：每记一条 +10，每座辅岛每天最多 50。
 const storyIslandDailyTaskGrowthCap = 15;
 const userDailyMainTaskXpCap = 15;
-const storyIslandDailyMomentGrowthCap = 20;
+const storyIslandDailyMomentGrowthCap = 50;
 const userDailyMomentXpCap = 20;
 const storyIslandDailyRoutineGrowthCap = storyIslandDailyMomentGrowthCap;
 const storyIslandDailyGrowthCap = storyIslandDailyTaskGrowthCap;
@@ -12,10 +12,14 @@ const storyIslandDailyGrowthCap = storyIslandDailyTaskGrowthCap;
 /// 单次完成待办：副岛 +5 岛屿成长 / 主岛 +5 用户经验。
 const storyIslandTaskGrowthDelta = 5;
 
-/// 单条日常入驻：+10 用户经验。辅岛另给当天第一条日常加一次岛屿成长。
+/// 单条日常入驻：+10 用户经验。辅岛另给这条日常 +10 岛屿成长，当天最多 50。
 const storyIslandMomentGrowthDelta = 10;
 
-/// 首级门槛（第一条日常即可到 Lv1）。
+/// 辅岛等级预览里的成长说明。主岛升级不走这条规则。
+const storyIslandDailyGrowthHint =
+    '每记一条日常，这座辅岛增加 10 点成长值。每天最多增加 50 点，达到上限后再记会提示，当天不再继续升级。把日常挪走时，这条加上的成长值会从原岛扣回；若因此降级，拍立得也会一起退回。';
+
+/// 首级门槛仍是 30，三条日常可以到 Lv1。
 const storyIslandGrowthPerLevel = 30;
 
 /// 大岛满级累计成长值（兼容旧引用）。
@@ -151,6 +155,12 @@ int? storyIslandGrowthDeltaFromPayload(Map<String, dynamic> visualPayload) {
   if (raw is int) return raw;
   if (raw is num) return raw.round();
   return null;
+}
+
+/// 这条日常因为辅岛当天 50 点上限而没有再加成长值。
+bool storyIslandGrowthWasCapped(Map<String, dynamic> visualPayload) {
+  final raw = visualPayload['story_island_growth_capped'];
+  return raw == true || raw == 1 || raw == 'true';
 }
 
 /// 兼容旧调用：优先返回用户经验 grant，否则岛屿成长。

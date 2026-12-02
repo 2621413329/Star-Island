@@ -7,6 +7,7 @@ import '../../core/constants/moment_limits.dart';
 import '../../core/permissions/media_pick_permissions.dart';
 import '../../core/theme/mood_theme.dart';
 import '../../data/models/profile_models.dart';
+import '../../design_system/app_feedback.dart';
 import '../../design_system/pressable_feedback.dart';
 
 /// 本地待上传或已保存的日常照片。
@@ -197,9 +198,7 @@ class MomentPhotoSection extends StatelessWidget {
   }
 
   void _showSnack(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    AppFeedback.showWeak(context, message);
   }
 
   @override

@@ -79,9 +79,7 @@ class MorePage extends ConsumerWidget {
       }
     } on ApiException catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        AppFeedback.showWeak(context, e.message);
       }
     }
   }

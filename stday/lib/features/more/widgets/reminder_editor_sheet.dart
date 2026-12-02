@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/models/reminder_record.dart';
 import '../../../core/theme/mood_theme.dart';
+import '../../../design_system/app_feedback.dart';
 import '../../../design_system/island_decorations.dart';
 import 'reminder_icon_preview.dart';
 
@@ -91,9 +92,7 @@ class _ReminderEditorSheetState extends State<_ReminderEditorSheet> {
   void _submit() {
     final text = _textController.text.trim();
     if (text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请输入提醒文案')),
-      );
+      AppFeedback.showWeak(context, '请输入提醒文案');
       return;
     }
     final record = ReminderRecord(

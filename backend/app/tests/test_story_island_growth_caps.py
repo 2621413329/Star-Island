@@ -21,7 +21,7 @@ def test_daily_task_cap_constants():
     assert STORY_ISLAND_DAILY_TASK_GROWTH_CAP == 15
     assert USER_DAILY_MAIN_TASK_XP_CAP == 15
     assert STORY_ISLAND_MOMENT_GROWTH_DELTA == 10
-    assert STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP == 20
+    assert STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP == 50
     assert USER_DAILY_MOMENT_XP_CAP == 20
     assert STORY_ISLAND_GROWTH_PER_LEVEL == 30
     assert STORY_ISLAND_MAX_LEVEL_GROWTH == STORY_ISLAND_SIZE_TARGETS["large"]
@@ -75,11 +75,11 @@ def test_daily_moment_reward_stops_after_cap():
 
 
 def test_sub_island_daily_moment_growth_stops_after_cap():
-    earned_today = 12
+    earned_today = 45
     remaining = max(0, STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP - earned_today)
-    assert min(STORY_ISLAND_MOMENT_GROWTH_DELTA, remaining) == 8
+    assert min(STORY_ISLAND_MOMENT_GROWTH_DELTA, remaining) == 5
 
-    earned_today = 20
+    earned_today = 50
     remaining = max(0, STORY_ISLAND_DAILY_MOMENT_GROWTH_CAP - earned_today)
     assert min(STORY_ISLAND_MOMENT_GROWTH_DELTA, remaining) == 0
 
