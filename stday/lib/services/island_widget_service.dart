@@ -42,6 +42,12 @@ class IslandWidgetService {
     debugPrint('IslandWidget background callback: $uri');
   }
 
+  /// iOS 18+ 会在 UserDefaults 写入 NSNull 时直接 SIGABRT。
+  /// home_widget 0.9.x 把 Dart null 原样传给 setValue，清空只能写空字符串。
+  static Future<void> _clearWidgetKey(String key) {
+    return HomeWidget.saveWidgetData<String>(key, '');
+  }
+
   static Future<void> saveCatalog(List<Map<String, dynamic>> catalog) async {
     if (!_supported) return;
     try {
@@ -100,7 +106,7 @@ class IslandWidgetService {
     IslandWidgetPayload payload,
   ) async {
     if (payload.isGrowthMain || payload.buildingPreviewLevel <= 0) {
-      await HomeWidget.saveWidgetData<String>(buildingThumbKey, null);
+      await _clearWidgetKey(buildingThumbKey);
       return payload.copyWith(resetBuildingThumbPath: true);
     }
 
@@ -119,7 +125,7 @@ class IslandWidgetService {
       return payload.copyWith(buildingThumbPath: path);
     } catch (e, st) {
       debugPrint('IslandWidget building thumb failed: $e\n$st');
-      await HomeWidget.saveWidgetData<String>(buildingThumbKey, null);
+      await _clearWidgetKey(buildingThumbKey);
       return payload.copyWith(resetBuildingThumbPath: true);
     }
   }
@@ -130,9 +136,9 @@ class IslandWidgetService {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         await HomeWidget.setAppGroupId(appGroupId);
       }
-      await HomeWidget.saveWidgetData<String>(buildingThumbKey, null);
-      await HomeWidget.saveWidgetData<String>(catalogKey, null);
-      await HomeWidget.saveWidgetData<String>(payloadKey, '');
+      await _clearWidgetKey(buildingThumbKey);
+      await _clearWidgetKey(catalogKey);
+      await _clearWidgetKey(payloadKey);
       await HomeWidget.updateWidget(
         iOSName: iosWidgetKind,
         androidName: androidWidgetName,
