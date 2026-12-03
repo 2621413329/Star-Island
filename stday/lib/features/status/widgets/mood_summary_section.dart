@@ -118,7 +118,7 @@ class MoodSummarySection extends StatelessWidget {
     }
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           '心情总结',
@@ -651,6 +651,7 @@ class _LoadingCard extends StatelessWidget {
               palette: palette,
               companion: companion,
               size: 92,
+              loopMotion: false,
               message:
                   '${CompanionRoles.nameFor(companion.resolvedRoleId)}正在观察你最近发生了什么~',
             ),
@@ -695,12 +696,13 @@ class _DiaryWritingLoadingState extends State<_DiaryWritingLoading>
         ? ['翻开${widget.periodLabel}的日常…', '一页一页看你写下的事…']
         : widget.lines;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CompanionLoadingView(
           palette: widget.palette,
           companion: widget.companion,
           size: 92,
+          loopMotion: false,
           message: '$name正在翻看${widget.periodLabel}的日常~',
         ),
         const SizedBox(height: 8),
@@ -723,7 +725,7 @@ class _DiaryWritingLoadingState extends State<_DiaryWritingLoading>
                           right: 12,
                           top: copy * travel - offset,
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               for (final line in lines)
                                 Padding(
@@ -731,6 +733,7 @@ class _DiaryWritingLoadingState extends State<_DiaryWritingLoading>
                                       const EdgeInsets.symmetric(vertical: 4),
                                   child: Text(
                                     line,
+                                    textAlign: TextAlign.center,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(

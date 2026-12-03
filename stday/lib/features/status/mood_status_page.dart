@@ -63,6 +63,8 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
     final emotionFilter = ref.watch(moodStatusEmotionFilterProvider);
 
     return statusAsync.when(
+      // 切换标签会重新查询。刷新时仍用上一份数据，筛选条才不会被卸掉后滑回开头。
+      skipLoadingOnReload: true,
       loading: () => const MoodCompanionLoadingBody(
         message: '正在感受你的心情…',
       ),
@@ -600,6 +602,7 @@ class _EmotionFilterRow extends StatelessWidget {
     return SizedBox(
       height: chipSize + 14,
       child: ListView(
+        key: const PageStorageKey<String>('mood-status-emotion-filter'),
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(vertical: 4),
         clipBehavior: Clip.none,
@@ -647,6 +650,7 @@ class _CategoryFilterRow extends StatelessWidget {
     return SizedBox(
       height: 38,
       child: ListView(
+        key: const PageStorageKey<String>('mood-status-category-filter'),
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(vertical: 3),
         clipBehavior: Clip.none,

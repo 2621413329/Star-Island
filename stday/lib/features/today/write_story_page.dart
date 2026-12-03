@@ -44,7 +44,7 @@ import 'write_story_draft_store.dart';
 enum StoryInputMode { text, voice }
 
 const _collapsedSheetFactor = 0.16;
-const _maxSheetHeightFactor = 0.88;
+const _maxSheetHeightFactor = 0.92;
 
 /// 键盘弹出时，输入框会让外层滚动把整张面板顶出屏幕，只剩底色。
 /// 关掉隐式滚动后，光标对齐不再带动这张面板。
@@ -121,6 +121,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
   // 已经铺进面板底部的键盘高度。比系统 inset 晚一帧，等面板先长高再让位，避免挤爆。
   double _appliedKeyboard = 0;
   double _trackedKeyboard = 0;
+  ScrollController? _sheetScroll;
   bool _keyboardSyncScheduled = false;
   StateController<bool>? _composerOpen;
   String _placeholder = '';
@@ -177,9 +178,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
         _photos = draft.photos;
       }
     }
-    _noteCtrl.addListener(() {
-      if (mounted) setState(() {});
-    });
+    _noteCtrl.addListener(_onNoteChanged);
     _placeholderTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted || _noteCtrl.text.isNotEmpty) return;
       final items = _storyPlaceholders(context.l10n);
@@ -281,6 +280,39 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     super.dispose();
   }
 
+  void _onNoteChanged() {
+    if (!mounted) return;
+    // 正文变长后重新贴合面板。锁死第一次测量会把后半段裁掉。
+    _fittedSheet = false;
+    setState(() {});
+    _scheduleSheetFit(forKeyboard: _trackedKeyboard > 0);
+    _revealNoteEndIfTyping();
+  }
+
+  /// 正在文末输入时，把正文滚进可视区。面板本身不再被顶出屏幕。
+  void _revealNoteEndIfTyping() {
+    final selection = _noteCtrl.selection;
+    if (!selection.isValid || selection.extentOffset < _noteCtrl.text.length) {
+      return;
+    }
+    if (_trackedKeyboard <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final controller = _sheetScroll;
+      if (!mounted || controller == null || !controller.hasClients) return;
+      final position = controller.position;
+      if (!position.hasContentDimensions || position.maxScrollExtent <= 24) {
+        return;
+      }
+      final target = position.maxScrollExtent;
+      if (position.pixels >= target - 8) return;
+      position.animateTo(
+        target,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
   bool get _hasInput => _noteCtrl.text.trim().isNotEmpty || _photos.isNotEmpty;
 
   bool get _canSubmit =>
@@ -358,10 +390,25 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
     _fittedSheet = true;
     if ((_sheetExtent - factor).abs() < 0.015) {
       _animateSheetTo(factor);
-      return;
+    } else {
+      setState(() => _sheetExtent = factor);
+      _animateSheetTo(factor);
     }
-    setState(() => _sheetExtent = factor);
-    _animateSheetTo(factor);
+    // 长正文会在下一帧才撑开输入框，再量一次，避免面板停在偏矮高度。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _submitting) return;
+      final again = _boxHeight(_sheetPinnedKey) +
+          _boxHeight(_sheetContentKey) +
+          _boxHeight(_sheetFooterKey);
+      if (again <= 0) return;
+      final next = (again / parentHeight).clamp(
+        _collapsedSheetFactor + 0.08,
+        maxFactor,
+      );
+      if ((next - _sheetExtent).abs() <= 0.02) return;
+      _fittedSheet = false;
+      _fitSheetToContent(parentHeight, forKeyboard: false);
+    });
   }
 
   void _scheduleSheetFit({required bool forKeyboard}) {
@@ -435,10 +482,12 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
         .where((p) => !p.isLocal && p.id != null)
         .where((p) => !next.any((n) => n.id == p.id))
         .map((p) => p.id!);
+    _fittedSheet = false;
     setState(() {
       _removedPhotoIds.addAll(removedRemote);
       _photos = next;
     });
+    _scheduleSheetFit(forKeyboard: _trackedKeyboard > 0);
   }
 
   Future<void> _syncPhotos(String momentId, MomentRepository repo) async {
@@ -808,9 +857,10 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
         _appliedKeyboard > 0 ? _appliedKeyboard + 12 : 16.0 + safeBottom;
     final sheetParentHeight = media.size.height - media.padding.top;
     final sheetExtent = _sheetExtent;
-    final maxChildSize = keyboard > 0
-        ? 1.0
-        : sheetExtent.clamp(_collapsedSheetFactor, _maxSheetHeightFactor);
+    // 上限固定。贴合高度若同时充当上限，正文变长后就无法再滚动。
+    final maxChildSize = keyboard > 0 ? 1.0 : _maxSheetHeightFactor;
+    final initialSize =
+        sheetExtent.clamp(_collapsedSheetFactor, maxChildSize);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -839,7 +889,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
                     child: DraggableScrollableSheet(
                       controller: _sheetController,
                       expand: true,
-                      initialChildSize: sheetExtent,
+                      initialChildSize: initialSize,
                       minChildSize: 0,
                       maxChildSize: maxChildSize,
                       snap: keyboard <= 0,
@@ -847,6 +897,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
                           const Duration(milliseconds: 180),
                       shouldCloseOnMinExtent: true,
                       builder: (context, scrollController) {
+                        _sheetScroll = scrollController;
                         if (!_fittedSheet && keyboard <= 0) {
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             _fitSheetToContent(
@@ -1046,7 +1097,7 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
             controller: _noteCtrl,
             hintText: _placeholder,
             minLines: 5,
-            maxLines: 10,
+            maxLines: null,
             enableSpeechInput: !kIsWeb,
             fillColor: palette.primaryContainer.withValues(alpha: 0.55),
             scrollPadding: EdgeInsets.zero,

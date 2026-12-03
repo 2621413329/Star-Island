@@ -188,6 +188,53 @@ void main() {
     final buttonAfter = tester.getRect(find.text('记录并分析'));
     expect(buttonAfter.bottom, greaterThan(button.bottom));
   });
+
+  testWidgets('长日记可以滚到标题和记录按钮', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          moodPaletteProvider.overrideWithValue(paletteForMood(null)),
+          isVipProvider.overrideWithValue(false),
+          profileProvider.overrideWith(_StillProfile.new),
+          localeControllerProvider.overrideWith(_ZhLocale.new),
+        ],
+        child: const MaterialApp(
+          locale: Locale('zh', 'CN'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: WriteStoryPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '今天的湖面很安静。' * 40);
+    await tester.pumpAndSettle();
+
+    final screenHeight = tester.view.physicalSize.height;
+    final title = find.text('今天发生了什么？');
+    expect(tester.getRect(title.first).top, greaterThanOrEqualTo(0));
+    expect(tester.getRect(title.first).bottom, lessThan(screenHeight));
+
+    final button = find.text('记录并分析');
+    final sheetList = find.byType(SingleChildScrollView);
+    await tester.drag(sheetList, const Offset(0, -520));
+    await tester.pumpAndSettle();
+    final buttonRect = tester.getRect(button);
+    expect(buttonRect.top, greaterThanOrEqualTo(0));
+    expect(buttonRect.bottom, lessThanOrEqualTo(screenHeight));
+
+    await tester.drag(sheetList, const Offset(0, 520));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(title.first).top, greaterThanOrEqualTo(0));
+    expect(tester.getRect(title.first).bottom, lessThan(screenHeight));
+  });
 }
 
 class _StillProfile extends ProfileNotifier {

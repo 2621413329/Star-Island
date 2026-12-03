@@ -8,6 +8,7 @@ import '../../core/constants/emotion_catalog.dart';
 import '../../core/utils/moment_tags.dart';
 import '../../design_system/moment_tag_chips.dart';
 import '../../core/layout/app_layout.dart';
+import '../../core/layout/main_shell_insets.dart';
 import '../../core/models/user_companion.dart';
 import '../../core/theme/app_fonts.dart';
 import '../../core/theme/mood_theme.dart';
@@ -245,11 +246,11 @@ class _MomentDetailPageState extends ConsumerState<MomentDetailPage> {
                       physics: const AlwaysScrollableScrollPhysics(
                         parent: BouncingScrollPhysics(),
                       ),
-                      padding: const EdgeInsets.fromLTRB(
+                      padding: EdgeInsets.fromLTRB(
                         AppLayout.pageHorizontal,
                         8,
                         AppLayout.pageHorizontal,
-                        companionBottomInset + companionReserve,
+                        MainShellInsets.bottom(context) + companionReserve,
                       ),
                       children: [
                         _MoodMetaRow(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/layout/app_layout.dart';
+import '../../core/layout/main_shell_insets.dart';
 import '../../core/l10n/l10n_extension.dart';
 import '../../core/theme/mood_theme.dart';
 import '../../core/utils/moment_date_groups.dart';
@@ -211,6 +212,9 @@ class _RecordPageState extends ConsumerState<RecordPage> {
     bool showTopLoader = false,
   }) {
     final moments = view.moments;
+    final listBottom = viewingToday
+        ? MainShellInsets.bottom(context)
+        : _bottomActionBarHeight + 16;
     final dayMoodId = view.moodForDay(selectedDay) ??
         resolveStoryDayMoodId(
           viewingToday: viewingToday,
@@ -313,7 +317,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                                 AppLayout.pageHorizontal,
                                 24,
                                 AppLayout.pageHorizontal,
-                                viewingToday ? 16 : _bottomActionBarHeight + 16,
+                                listBottom,
                               ),
                               child: Text(
                                 viewingToday
@@ -334,7 +338,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                               AppLayout.pageHorizontal,
                               4,
                               AppLayout.pageHorizontal,
-                              viewingToday ? 16 : _bottomActionBarHeight + 8,
+                              listBottom,
                             ),
                             sliver: SliverList.separated(
                               itemCount: moments.length,

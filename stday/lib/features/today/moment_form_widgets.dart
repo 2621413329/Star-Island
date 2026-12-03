@@ -35,7 +35,7 @@ class MomentNoteField extends ConsumerStatefulWidget {
   final TextAlign textAlign;
   final Color? fillColor;
   final int minLines;
-  final int maxLines;
+  final int? maxLines;
   final bool enableSpeechInput;
   final EdgeInsets scrollPadding;
 

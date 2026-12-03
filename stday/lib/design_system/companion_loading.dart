@@ -86,6 +86,7 @@ class CompanionLoadingView extends StatefulWidget {
     this.message,
     this.hints = const [],
     this.size = 128,
+    this.loopMotion = true,
   });
 
   final MoodPalette palette;
@@ -94,6 +95,9 @@ class CompanionLoadingView extends StatefulWidget {
   final String? message;
   final List<String> hints;
   final double size;
+
+  /// 为 false 时只保留原地呼吸，不再左右挥手，卡片里才能稳在水平正中。
+  final bool loopMotion;
 
   @override
   State<CompanionLoadingView> createState() => _CompanionLoadingViewState();
@@ -109,6 +113,7 @@ class _CompanionLoadingViewState extends State<CompanionLoadingView> {
   @override
   void initState() {
     super.initState();
+    if (!widget.loopMotion) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _runPerformanceLoop());
   }
 
@@ -131,64 +136,74 @@ class _CompanionLoadingViewState extends State<CompanionLoadingView> {
     final motion = _motion;
     final line = widget.message ?? motion.hint ?? '加载中…';
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: widget.size * 1.2,
-          height: widget.size * 1.35,
-          child: Stack(
-            alignment: Alignment.center,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width =
+            constraints.maxWidth.isFinite ? constraints.maxWidth : null;
+        return SizedBox(
+          width: width,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Container(
-                width: widget.size * 0.95,
-                height: widget.size * 0.95,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: widget.palette.glow.withValues(alpha: 0.55),
-                      blurRadius: 36,
-                      spreadRadius: 8,
+              SizedBox(
+                width: widget.size * 1.2,
+                height: widget.size * 1.35,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: widget.size * 0.95,
+                      height: widget.size * 0.95,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: widget.palette.glow.withValues(alpha: 0.55),
+                            blurRadius: 36,
+                            spreadRadius: 8,
+                          ),
+                        ],
+                      ),
+                    ),
+                    UserCompanionView(
+                      key: _avatarKey,
+                      companion: widget.companion,
+                      story: motion.storyFor(widget.palette, widget.moodId),
+                      size: widget.size,
+                      palette: widget.palette,
                     ),
                   ],
                 ),
               ),
-              UserCompanionView(
-                key: _avatarKey,
-                companion: widget.companion,
-                story: motion.storyFor(widget.palette, widget.moodId),
-                size: widget.size,
-                palette: widget.palette,
+              const SizedBox(height: 20),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 40),
+                child: Text(
+                  line,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: widget.palette.accent.withValues(alpha: 0.85),
+                    height: 1.45,
+                  ),
+                ),
               ),
+              if (widget.hints.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 36),
+                  child: _CyclingHintLine(
+                    hints: widget.hints,
+                    color: widget.palette.primary.withValues(alpha: 0.55),
+                  ),
+                ),
+              ],
             ],
           ),
-        ),
-        const SizedBox(height: 20),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 40),
-          child: Text(
-            line,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: widget.palette.accent.withValues(alpha: 0.85),
-              height: 1.45,
-            ),
-          ),
-        ),
-        if (widget.hints.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 36),
-            child: _CyclingHintLine(
-              hints: widget.hints,
-              color: widget.palette.primary.withValues(alpha: 0.55),
-            ),
-          ),
-        ],
-      ],
+        );
+      },
     );
   }
 }
@@ -369,4 +384,3 @@ class _CyclingHintLineState extends State<_CyclingHintLine> {
     );
   }
 }
-
