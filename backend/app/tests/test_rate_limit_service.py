@@ -58,6 +58,31 @@ async def test_record_login_failure_sets_lock_after_threshold():
 
 
 @pytest.mark.asyncio
+async def test_record_ip_failure_locks_after_threshold():
+    redis = AsyncMock()
+    redis.incr.return_value = 20
+
+    service = RateLimitService(redis)
+    await service.record_ip_failure("1.2.3.4")
+
+    redis.setex.assert_awaited_once_with("auth:login:lock:ip:1.2.3.4", 900, "1")
+
+
+@pytest.mark.asyncio
+async def test_ensure_ip_not_locked_raises_when_locked():
+    redis = AsyncMock()
+    redis.exists.return_value = 1
+
+    service = RateLimitService(redis)
+
+    with pytest.raises(Exception) as exc_info:
+        await service.ensure_ip_not_locked("1.2.3.4")
+
+    assert exc_info.value.code == 429
+    assert exc_info.value.message == LOGIN_LOCKED_MESSAGE
+
+
+@pytest.mark.asyncio
 async def test_clear_login_failures_deletes_keys():
     redis = AsyncMock()
 

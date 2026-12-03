@@ -81,6 +81,18 @@ class Settings(BaseSettings):
         default=3600,
         description="注册 IP 限流窗口（秒）",
     )
+    AUTH_REGISTER_USER_LIMIT: int = Field(
+        default=5,
+        description="同一用户名每小时允许的注册请求次数",
+    )
+    AUTH_REGISTER_USER_WINDOW_SEC: int = Field(
+        default=3600,
+        description="注册用户名限流窗口（秒）",
+    )
+    AUTH_LOGIN_IP_FAIL_LOCK_COUNT: int = Field(
+        default=20,
+        description="同一 IP 登录失败多少次后锁定",
+    )
     AUTH_LOGIN_FAIL_LOCK_COUNT: int = Field(
         default=5,
         description="连续登录失败多少次后锁定账号",

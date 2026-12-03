@@ -36,6 +36,7 @@ async def enforce_register_rate_limit(
     service = _rate_limit_service()
     ip = get_client_ip(request)
     await service.enforce_register_ip_limit(ip)
+    await service.enforce_register_user_limit(payload.username)
 
 
 async def enforce_auth_entry_rate_limit(

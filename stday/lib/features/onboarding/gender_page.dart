@@ -33,7 +33,7 @@ class _GenderPageState extends ConsumerState<GenderPage> {
     try {
       await ref.read(profileProvider.notifier).updateCompanionRole(_selected!);
       if (!mounted) return;
-      context.go('/records');
+      context.go('/island');
     } on ApiException catch (e) {
       if (!mounted) return;
       AppFeedback.showWeak(context, e.message);

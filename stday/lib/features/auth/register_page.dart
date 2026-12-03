@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +14,7 @@ import '../../design_system/island_decorations.dart';
 import '../../design_system/legal_agreement.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/auth_provider.dart';
+import 'auth_attempt_guard.dart';
 
 class RegisterPage extends ConsumerStatefulWidget {
   const RegisterPage({super.key});
@@ -29,9 +32,35 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   bool _agreedToTerms = false;
   bool _showConsentError = false;
   String? _error;
+  Timer? _unlockTimer;
+  final _guard = AuthAttemptGate.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreGuard();
+  }
+
+  Future<void> _restoreGuard() async {
+    await _guard.load();
+    if (!mounted) return;
+    setState(() => _error = _guard.register.message ?? _error);
+    _armUnlockTimer();
+  }
+
+  void _armUnlockTimer() {
+    _unlockTimer?.cancel();
+    final until = _guard.register.lockedUntil;
+    if (until == null || !until.isAfter(DateTime.now())) return;
+    _unlockTimer = Timer(until.difference(DateTime.now()), () {
+      if (!mounted) return;
+      setState(() => _error = _guard.register.message);
+    });
+  }
 
   @override
   void dispose() {
+    _unlockTimer?.cancel();
     _userCtrl.dispose();
     _nickCtrl.dispose();
     _passCtrl.dispose();
@@ -49,6 +78,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         _showConsentError = true;
         _error = null;
       });
+      return;
+    }
+    final blocked = _guard.register.message;
+    if (blocked != null) {
+      setState(() => _error = blocked);
       return;
     }
     if (username.length < 3 || password.length < 6) {
@@ -77,11 +111,19 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             password: password,
           );
       await ref.read(authProvider.notifier).setToken(token);
+      await _guard.registerSuccess();
       await ref.read(profileProvider.notifier).refresh();
       if (!mounted) return;
-      context.go('/onboarding/gender');
+      context.go('/island');
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (e.statusCode == 429) {
+        await _guard.registerLocked();
+      } else {
+        await _guard.registerFailure();
+      }
+      if (!mounted) return;
+      setState(() => _error = _guard.register.message ?? e.message);
+      _armUnlockTimer();
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -197,7 +239,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                         label: '注册并上岛',
                         loading: _loading,
                         palette: palette,
-                        onPressed: _loading ? null : _submit,
+                        onPressed:
+                            _loading || _guard.register.isLocked ? null : _submit,
                       ),
                       const SizedBox(height: 8),
                       TextButton(

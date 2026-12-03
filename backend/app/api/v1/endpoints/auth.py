@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.api.deps import DBSession, get_current_user
+from app.core.client_ip import get_client_ip
 from app.api.deps_rate_limit import (
     enforce_auth_entry_rate_limit,
     enforce_login_rate_limit,
@@ -39,6 +40,7 @@ def _auth_service(db: DBSession) -> AuthService:
 @router.post("/entry", response_model=ResponseModel[AuthEntryResponse])
 async def auth_entry(
     payload: AuthEntryRequest,
+    request: Request,
     db: DBSession,
     _: None = Depends(enforce_auth_entry_rate_limit),
 ):
@@ -47,38 +49,51 @@ async def auth_entry(
         data=await AuthService(
             UserRepository(db),
             rate_limit_service=_rate_limit_service(),
-        ).entry(payload)
+        ).entry(payload, client_ip=get_client_ip(request))
     )
 
 
 @router.post("/register", response_model=ResponseModel[Token])
 async def user_register(
     payload: UserRegisterRequest,
+    request: Request,
     db: DBSession,
     _: None = Depends(enforce_register_rate_limit),
 ):
     """用户注册（含昵称），成功后返回令牌。"""
-    return ResponseModel(data=await _auth_service(db).user_register(payload))
+    return ResponseModel(
+        data=await _auth_service(db).user_register(
+            payload,
+            client_ip=get_client_ip(request),
+        )
+    )
 
 
 @router.post("/login", response_model=ResponseModel[Token])
 async def login(
     payload: UserLogin,
+    request: Request,
     db: DBSession,
     _: None = Depends(enforce_login_rate_limit),
 ):
-    return ResponseModel(data=await _auth_service(db).login(payload))
+    return ResponseModel(
+        data=await _auth_service(db).login(
+            payload,
+            client_ip=get_client_ip(request),
+        )
+    )
 
 
 @router.post("/token", response_model=Token)
 async def login_for_access_token(
+    request: Request,
     db: DBSession,
     form_data: OAuth2PasswordRequestForm = Depends(),
     _: None = Depends(enforce_token_rate_limit),
 ):
     """OAuth2 表单登录，供 Swagger Authorize 与标准 OAuth2 客户端使用。"""
     payload = UserLogin(username=form_data.username, password=form_data.password)
-    return await _auth_service(db).login(payload)
+    return await _auth_service(db).login(payload, client_ip=get_client_ip(request))
 
 
 @router.get("/me", response_model=ResponseModel[UserRead])

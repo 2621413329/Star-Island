@@ -7,6 +7,7 @@ from loguru import logger
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError, SQLAlchemyError
 
+from app.core.companion_roles import DEFAULT_COMPANION_ROLE_ID
 from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.exceptions.business import BusinessException
@@ -47,14 +48,18 @@ class AuthService:
         )
         return await self.user_repo.create(user)
 
-    async def login(self, payload: UserLogin) -> Token:
+    async def login(self, payload: UserLogin, *, client_ip: str | None = None) -> Token:
         if self.rate_limit_service:
             await self.rate_limit_service.ensure_login_not_locked(payload.username)
+            if client_ip:
+                await self.rate_limit_service.ensure_ip_not_locked(client_ip)
 
         user = await self.user_repo.get_by_username(payload.username)
         if not user or not verify_password(payload.password, user.password_hash):
             if self.rate_limit_service:
                 await self.rate_limit_service.record_login_failure(payload.username)
+                if client_ip:
+                    await self.rate_limit_service.record_ip_failure(client_ip)
             logger.warning("auth login failed username={}", payload.username)
             raise BusinessException("用户名或密码错误", 401)
         if not user.is_active:
@@ -71,18 +76,39 @@ class AuthService:
             )
         )
 
-    async def entry(self, payload: AuthEntryRequest) -> AuthEntryResponse:
+    async def entry(
+        self,
+        payload: AuthEntryRequest,
+        *,
+        client_ip: str | None = None,
+    ) -> AuthEntryResponse:
         """仅登录已存在账号。"""
+        if self.rate_limit_service:
+            await self.rate_limit_service.ensure_login_not_locked(payload.username)
+            if client_ip:
+                await self.rate_limit_service.ensure_ip_not_locked(client_ip)
         if not await self.user_repo.get_by_username(payload.username):
+            if self.rate_limit_service:
+                await self.rate_limit_service.record_login_failure(payload.username)
+                if client_ip:
+                    await self.rate_limit_service.record_ip_failure(client_ip)
             raise BusinessException("用户名或密码错误", 401)
         token = await self.login(
-            UserLogin(username=payload.username, password=payload.password)
+            UserLogin(username=payload.username, password=payload.password),
+            client_ip=client_ip,
         )
         return AuthEntryResponse(token=token, is_new_user=False)
 
-    async def user_register(self, payload: UserRegisterRequest) -> Token:
+    async def user_register(
+        self,
+        payload: UserRegisterRequest,
+        *,
+        client_ip: str | None = None,
+    ) -> Token:
         if not self.profile_repo:
             raise BusinessException("服务未配置", 500)
+        if self.rate_limit_service and client_ip:
+            await self.rate_limit_service.ensure_ip_not_locked(client_ip)
         if await self.user_repo.get_by_username(payload.username):
             raise BusinessException("用户名已存在", 409)
         email = f"{payload.username}@stday.local"
@@ -94,7 +120,12 @@ class AuthService:
         )
         user = await self.user_repo.create(user)
         await self.profile_repo.create(
-            UserProfile(user_id=user.id, onboarding_completed=False)
+            UserProfile(
+                user_id=user.id,
+                gender="male",
+                companion_role_id=DEFAULT_COMPANION_ROLE_ID,
+                onboarding_completed=True,
+            )
         )
         logger.info("auth register success user_id={} username={}", user.id, user.username)
         return await self.login(

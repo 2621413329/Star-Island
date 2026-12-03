@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/constants/companion_roles.dart';
 import '../../core/theme/mood_theme.dart';
 import '../../data/repositories/app_repository.dart';
 import '../../design_system/auth_hero_card.dart';
@@ -13,6 +16,7 @@ import '../../design_system/island_decorations.dart';
 import '../../design_system/legal_agreement.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/auth_provider.dart';
+import 'auth_attempt_guard.dart';
 
 class AuthPage extends ConsumerStatefulWidget {
   const AuthPage({super.key});
@@ -28,9 +32,39 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   bool _agreedToTerms = false;
   bool _showConsentError = false;
   String? _error;
+  Timer? _unlockTimer;
+  final _guard = AuthAttemptGate.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreGuard();
+  }
+
+  Future<void> _restoreGuard() async {
+    await _guard.load();
+    if (!mounted) return;
+    setState(() => _error = _guard.login.message ?? _error);
+    _armUnlockTimer();
+  }
+
+  void _armUnlockTimer() {
+    _unlockTimer?.cancel();
+    final until = _guard.login.lockedUntil;
+    if (until == null || !until.isAfter(DateTime.now())) return;
+    _unlockTimer = Timer(until.difference(DateTime.now()), () {
+      if (!mounted) return;
+      setState(() {
+        if (_error == _guard.login.message || _guard.login.message == null) {
+          _error = _guard.login.message;
+        }
+      });
+    });
+  }
 
   @override
   void dispose() {
+    _unlockTimer?.cancel();
     _userCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
@@ -44,6 +78,11 @@ class _AuthPageState extends ConsumerState<AuthPage> {
         _showConsentError = true;
         _error = null;
       });
+      return;
+    }
+    final blocked = _guard.login.message;
+    if (blocked != null) {
+      setState(() => _error = blocked);
       return;
     }
     if (username.length < 3 || password.length < 6) {
@@ -63,10 +102,24 @@ class _AuthPageState extends ConsumerState<AuthPage> {
             password: password,
           );
       await ref.read(authProvider.notifier).setToken(token);
-      // 等 profile 就绪后由路由 redirect 一次性进入岛屿/引导，避免再 go 造成重复进入。
+      await _guard.loginSuccess();
       await ref.read(profileProvider.notifier).refresh();
+      if (!mounted) return;
+      final profile = ref.read(profileProvider).valueOrNull;
+      context.go(
+        profile != null && profile.hasCompanionRole
+            ? '/island'
+            : '/onboarding/gender',
+      );
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (e.statusCode == 429) {
+        await _guard.loginLocked();
+      } else {
+        await _guard.loginFailure();
+      }
+      if (!mounted) return;
+      setState(() => _error = _guard.login.message ?? e.message);
+      _armUnlockTimer();
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -189,7 +242,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                           label: '登录',
                           loading: _loading,
                           palette: palette,
-                          onPressed: _loading ? null : _submit,
+                          onPressed: _loading || _guard.login.isLocked ? null : _submit,
                         ),
                         const Spacer(),
                         const SizedBox(height: 32),

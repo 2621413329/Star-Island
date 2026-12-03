@@ -45,6 +45,14 @@ class RateLimitService:
             settings.AUTH_REGISTER_IP_WINDOW_SEC,
         )
 
+    async def enforce_register_user_limit(self, username: str) -> None:
+        normalized = username.strip().lower()
+        await self.hit(
+            f"ratelimit:auth:register:user:{normalized}",
+            settings.AUTH_REGISTER_USER_LIMIT,
+            settings.AUTH_REGISTER_USER_WINDOW_SEC,
+        )
+
     async def ensure_login_not_locked(self, username: str) -> None:
         normalized = username.strip().lower()
         locked = await self.redis.exists(f"auth:login:lock:{normalized}")
@@ -61,6 +69,20 @@ class RateLimitService:
             await self.redis.expire(fail_key, settings.AUTH_LOGIN_FAIL_LOCK_SEC)
 
         if count >= settings.AUTH_LOGIN_FAIL_LOCK_COUNT:
+            await self.redis.setex(lock_key, settings.AUTH_LOGIN_FAIL_LOCK_SEC, "1")
+
+    async def ensure_ip_not_locked(self, ip: str) -> None:
+        locked = await self.redis.exists(f"auth:login:lock:ip:{ip}")
+        if locked:
+            raise BusinessException(LOGIN_LOCKED_MESSAGE, 429)
+
+    async def record_ip_failure(self, ip: str) -> None:
+        fail_key = f"auth:login:fail:ip:{ip}"
+        lock_key = f"auth:login:lock:ip:{ip}"
+        count = await self.redis.incr(fail_key)
+        if count == 1:
+            await self.redis.expire(fail_key, settings.AUTH_LOGIN_FAIL_LOCK_SEC)
+        if count >= settings.AUTH_LOGIN_IP_FAIL_LOCK_COUNT:
             await self.redis.setex(lock_key, settings.AUTH_LOGIN_FAIL_LOCK_SEC, "1")
 
     async def clear_login_failures(self, username: str) -> None:
