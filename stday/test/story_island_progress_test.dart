@@ -19,22 +19,21 @@ StoryIslandModel _island({
 
 void main() {
   group('StoryIsland opened / level badge', () {
-    test('no content stays closed', () {
+    test('empty side island starts at Lv.1', () {
       final island = _island();
-      expect(island.isOpened, isFalse);
-      expect(storyIslandLevelBadge(island), '待开启');
-      expect(storyIslandHudLevelBadge(island), '待开启');
+      expect(storyIslandLevelBadge(island), 'Lv.1');
+      expect(storyIslandHudLevelBadge(island), 'Lv.1');
+      expect(storyIslandLevelLabel(island), 'Lv.1');
     });
 
-    test('growth > 0 opens island as Lv.0 before Lv1', () {
+    test('growth before the first gate stays Lv.1', () {
       final island = _island(growthValue: 5, storyCount: 1, currentLevel: 0);
-      expect(island.isOpened, isTrue);
-      expect(storyIslandLevelBadge(island), 'Lv.0');
-      expect(storyIslandHudLevelBadge(island), 'Lv.0/10');
-      expect(storyIslandLevelLabel(island), 'Lv.0');
+      expect(storyIslandLevelBadge(island), 'Lv.1');
+      expect(storyIslandHudLevelBadge(island), 'Lv.1');
+      expect(storyIslandLevelLabel(island), 'Lv.1');
     });
 
-    test('small island hud uses Lv.0/4', () {
+    test('small island hud starts at Lv.1 with its building', () {
       final island = StoryIslandModel(
         id: 'i1',
         categoryId: 'work',
@@ -43,19 +42,55 @@ void main() {
         growthValue: 5,
         storyCount: 1,
         currentLevel: 0,
+        progressionPlan: const [
+          StoryIslandProgressLevelModel(
+            level: 1,
+            thresholdDay: 30,
+            buildingType: '小屋',
+            ring: 'center',
+          ),
+        ],
       );
-      expect(storyIslandHudLevelBadge(island), 'Lv.0/4');
+      expect(storyIslandHudLevelBadge(island), 'Lv.1 小屋');
     });
 
-    test('storyCount alone opens island', () {
+    test('storyCount alone still shows Lv.1', () {
       final island = _island(storyCount: 1, currentLevel: 0);
-      expect(island.isOpened, isTrue);
-      expect(storyIslandLevelBadge(island), 'Lv.0');
+      expect(storyIslandLevelBadge(island), 'Lv.1');
     });
 
-    test('meets Lv1 shows level number', () {
+    test('meets the first gate still shows Lv.1', () {
       final island = _island(growthValue: 30, storyCount: 2, currentLevel: 1);
       expect(storyIslandLevelBadge(island), 'Lv.1');
+    });
+
+    test('empty side island progress aims at Lv.2', () {
+      final island = StoryIslandModel(
+        id: 'i1',
+        categoryId: 'work',
+        name: '工作角',
+        sizeKind: 'large',
+        growthValue: 0,
+        currentLevel: 0,
+        progressionPlan: const [
+          StoryIslandProgressLevelModel(
+            level: 1,
+            thresholdDay: 30,
+            buildingType: '小屋',
+            ring: 'center',
+          ),
+          StoryIslandProgressLevelModel(
+            level: 2,
+            thresholdDay: 327,
+            buildingType: '木屋',
+            ring: 'inner',
+          ),
+        ],
+      );
+      final progress = storyIslandLevelProgress(island);
+      expect(storyIslandLevelReached(island, island.progressionPlan[0]), isTrue);
+      expect(progress.nextLevel, 2);
+      expect(progress.remainToNext, 327);
     });
   });
 

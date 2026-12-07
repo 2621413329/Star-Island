@@ -42,7 +42,9 @@ class _StoryIslandLevelRoadmapSheet extends StatelessWidget {
     final bottom = MediaQuery.paddingOf(context).bottom;
     final sizeOption = storyIslandSizeOptionFor(island.sizeKind);
     final maxLevel = sizeOption.maxLevel;
-    final current = math.min(island.currentLevel, maxLevel).clamp(0, maxLevel);
+    final current = math
+        .min(storyIslandShownLevel(island), maxLevel)
+        .clamp(0, maxLevel);
     final levels = List<int>.generate(maxLevel, (i) => i + 1);
 
     return Container(

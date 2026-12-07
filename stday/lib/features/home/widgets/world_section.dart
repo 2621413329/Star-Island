@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_fonts.dart';
 import '../../../design_system/home_theme.dart';
 import '../providers/home_island_slots_provider.dart';
+import 'admin_mail_button.dart';
 import 'world_preview.dart';
 
 class WorldSection extends StatelessWidget {
@@ -41,10 +42,19 @@ class WorldSection extends StatelessWidget {
           child: SizedBox(
             height: previewHeight,
             width: double.infinity,
-            child: WorldPreview(
-              enginePaused: enginePaused,
-              onIslandSlotTap: onIslandSlotTap,
-              onMainIslandTap: onMainIslandTap,
+            child: Stack(
+              children: [
+                WorldPreview(
+                  enginePaused: enginePaused,
+                  onIslandSlotTap: onIslandSlotTap,
+                  onMainIslandTap: onMainIslandTap,
+                ),
+                const Positioned(
+                  top: 12,
+                  right: 12,
+                  child: AdminMailButton(),
+                ),
+              ],
             ),
           ),
         ),

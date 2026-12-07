@@ -39,7 +39,7 @@ void main() {
     expect(payload.reviewTitle, '工作岛屿等待新记录');
     expect(payload.reviewBody, contains('写下今天的一件小事'));
     expect(payload.isGrowthMain, isFalse);
-    expect(payload.displayLevel, 0);
+    expect(payload.displayLevel, 1);
     expect(payload.buildingPreviewLevel, 1);
     expect(payload.islandStatus, '平静');
   });

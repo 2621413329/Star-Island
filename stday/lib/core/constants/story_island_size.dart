@@ -19,7 +19,7 @@ const storyIslandMomentGrowthDelta = 10;
 const storyIslandDailyGrowthHint =
     '每记一条日常，这座辅岛增加 10 点成长值。每天最多增加 50 点，达到上限后再记会提示，当天不再继续升级。把日常挪走时，这条加上的成长值会从原岛扣回；若因此降级，拍立得也会一起退回。';
 
-/// 首级门槛仍是 30，三条日常可以到 Lv1。
+/// 等级曲线第一档仍是 30。辅岛显示最低 Lv1，跨过这一档时数字不变。
 const storyIslandGrowthPerLevel = 30;
 
 /// 大岛满级累计成长值（兼容旧引用）。
@@ -103,7 +103,7 @@ int storyIslandMaxLevelFor(String sizeKind) {
       storyIslandSizeMaxLevels['large']!;
 }
 
-/// 按尺寸阈值，用当前成长值推算显示等级。
+/// 按尺寸阈值推算辅岛显示等级。没有成长值时也是 Lv1。
 int storyIslandLevelForGrowth(String sizeKind, int growthValue) {
   final growth = growthValue < 0 ? 0 : growthValue;
   var level = 0;
@@ -114,7 +114,8 @@ int storyIslandLevelForGrowth(String sizeKind, int growthValue) {
       break;
     }
   }
-  return math.min(level, storyIslandMaxLevelFor(sizeKind));
+  final capped = math.min(level, storyIslandMaxLevelFor(sizeKind));
+  return capped < 1 ? 1 : capped;
 }
 
 /// 与后端一致的累计成长阈值。

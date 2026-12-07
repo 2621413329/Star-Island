@@ -21,12 +21,21 @@ class StoryIslandLevelProgress {
   final bool isMaxLevel;
 }
 
+/// 辅岛显示等级。创建后就是 Lv1，主岛仍用接口给的等级。
+int storyIslandShownLevel(StoryIslandModel island) {
+  if (island.isGrowthMainIsland) return island.currentLevel;
+  return island.currentLevel < 1 ? 1 : island.currentLevel;
+}
+
 /// 这一级是否已经达到。写日常只涨成长值，不一定写入 unlocked_at。
 bool storyIslandLevelReached(
   StoryIslandModel island,
   StoryIslandProgressLevelModel level,
 ) {
-  if (level.level > 0 && island.currentLevel >= level.level) return true;
+  if (!island.isGrowthMainIsland && level.level <= 1) return true;
+  if (level.level > 0 && storyIslandShownLevel(island) >= level.level) {
+    return true;
+  }
   if (level.thresholdDay > 0 && island.growthValue >= level.thresholdDay) {
     return true;
   }
@@ -48,7 +57,7 @@ StoryIslandLevelProgress storyIslandLevelProgress(StoryIslandModel island) {
   }
 
   final growth = island.growthValue;
-  final currentLevel = island.currentLevel;
+  final currentLevel = storyIslandShownLevel(island);
   final currentBuilding = currentLevel > 0 && currentLevel <= plan.length
       ? plan[currentLevel - 1].buildingType
       : null;
@@ -73,8 +82,9 @@ StoryIslandLevelProgress storyIslandLevelProgress(StoryIslandModel island) {
     );
   }
 
-  final prevThreshold =
-      currentLevel <= 0 ? 0 : plan[(currentLevel - 1).clamp(0, plan.length - 1)].thresholdDay;
+  final prevThreshold = currentLevel <= 1
+      ? 0
+      : plan[(currentLevel - 1).clamp(0, plan.length - 1)].thresholdDay;
   final nextThreshold = nextLocked.thresholdDay;
   final span = (nextThreshold - prevThreshold).clamp(1, 999999);
   final progress = ((growth - prevThreshold) / span).clamp(0.0, 1.0);
@@ -102,29 +112,26 @@ String storyIslandNextLevelHint(
   return '距离 Lv.${progress.nextLevel} $nextBuilding 还需 ${progress.remainToNext} 成长值';
 }
 
-/// 短等级文案：未开启 →「待开启」；已开启未达 Lv1 →「Lv.0」。
+/// 短等级文案。辅岛默认 Lv.1；主岛没记录时仍是「待开启」。
 String storyIslandLevelBadge(StoryIslandModel island) {
-  if (!island.isOpened) return '待开启';
-  if (island.currentLevel <= 0) return 'Lv.0';
-  return 'Lv.${island.currentLevel}';
+  if (island.isGrowthMainIsland && !island.isOpened) return '待开启';
+  return 'Lv.${storyIslandShownLevel(island)}';
 }
 
-/// HUD / 卡片用等级文案（含建筑名）；开启后未达 Lv1 显示 Lv.0。
+/// HUD / 卡片用等级文案（含建筑名）。辅岛默认 Lv.1。
 String storyIslandLevelLabel(StoryIslandModel island) {
-  if (!island.isOpened) return '待开启';
-  if (island.currentLevel <= 0) return 'Lv.0';
+  if (island.isGrowthMainIsland && !island.isOpened) return '待开启';
+  final level = storyIslandShownLevel(island);
   final progress = storyIslandLevelProgress(island);
   final building = progress.currentBuildingName;
   if (building == null || building.isEmpty) {
-    return 'Lv.${island.currentLevel}';
+    return 'Lv.$level';
   }
-  return 'Lv.${island.currentLevel} $building';
+  return 'Lv.$level $building';
 }
 
-/// 详情顶栏徽章：开启且未达 Lv1 时显示 Lv.0/满级。
+/// 详情顶栏徽章。辅岛默认 Lv.1。
 String storyIslandHudLevelBadge(StoryIslandModel island) {
-  if (!island.isOpened) return '待开启';
-  final maxLevel = storyIslandMaxLevelFor(island.sizeKind);
-  if (island.currentLevel <= 0) return 'Lv.0/$maxLevel';
+  if (island.isGrowthMainIsland && !island.isOpened) return '待开启';
   return storyIslandLevelLabel(island);
 }

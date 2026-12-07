@@ -122,7 +122,7 @@ final homeIslandSlotsProvider = Provider<List<HomeIslandSlot>>((ref) {
       HomeIslandSlot(
         slotId: slotId,
         displayName: island.name,
-        level: island.currentLevel,
+        level: island.currentLevel < 1 ? 1 : island.currentLevel,
         island: island,
         categoryId: island.categoryId,
         hasStories: hasStories,

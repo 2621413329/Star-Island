@@ -449,7 +449,7 @@ class ProfileService:
                     story_count=counts.get(island.id, 0),
                     dominant_mood=dominant_moods.get(island.id),
                     active_days=len(island_active_dates),
-                    current_level=self._story_island_current_level(
+                    current_level=self._side_island_level(
                         island.size_kind,
                         island.growth_value,
                     ),
@@ -524,7 +524,10 @@ class ProfileService:
             story_count=0,
             dominant_mood=None,
             active_days=0,
-            current_level=0,
+            current_level=self._side_island_level(
+                island.size_kind,
+                island.growth_value,
+            ),
             progression_plan=self._story_island_progression_plan(
                 island.category_id,
                 island.size_kind,
@@ -583,7 +586,12 @@ class ProfileService:
             story_count=counts.get(saved.id, 0),
             dominant_mood=dominant_moods.get(saved.id),
             active_days=len(dates),
-            current_level=self._story_island_current_level(
+            current_level=self._side_island_level(
+                saved.size_kind,
+                saved.growth_value,
+            )
+            if not self._is_growth_main_island(saved)
+            else self._story_island_current_level(
                 saved.size_kind,
                 saved.growth_value,
             ),
@@ -1154,6 +1162,12 @@ class ProfileService:
         return min(level, cls._story_island_max_level(size_kind))
 
     @classmethod
+    def _side_island_level(cls, size_kind: str | None, growth_value: int) -> int:
+        """辅岛创建即是 Lv1。未跨过首级门槛时也显示 1，主岛不走这里。"""
+        level = cls._story_island_current_level(size_kind, growth_value)
+        return max(1, level)
+
+    @classmethod
     def _story_island_progression_plan(
         cls,
         category_id: str,
@@ -1250,7 +1264,12 @@ class ProfileService:
             story_count=counts.get(island.id, 0),
             dominant_mood=dominant_moods.get(island.id),
             active_days=len(dates),
-            current_level=self._story_island_current_level(
+            current_level=self._side_island_level(
+                island.size_kind,
+                island.growth_value,
+            )
+            if not is_main
+            else self._story_island_current_level(
                 island.size_kind,
                 island.growth_value,
             ),

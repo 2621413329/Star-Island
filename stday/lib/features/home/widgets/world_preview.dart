@@ -351,7 +351,6 @@ class _SubIslandNode extends ConsumerWidget {
                   child: FloatingIslandLabel(
                     name: categoryLabel,
                     level: slot.level,
-                    opened: slot.isOpened,
                     highlighted: slot.hasStories,
                     categoryId: slot.categoryId,
                   ),

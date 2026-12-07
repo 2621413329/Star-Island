@@ -191,7 +191,7 @@ IslandWidgetPayload buildIslandWidgetPayload({
   final isMain = island.isGrowthMainIsland;
   final displayLevel = isMain
       ? (mainIslandUserLevel ?? island.currentLevel).clamp(0, 999)
-      : island.currentLevel;
+      : (island.currentLevel < 1 ? 1 : island.currentLevel);
   final previewLevel =
       isMain ? 0 : StoryIslandBuildingIcon.worldMapPreviewBuildingLevel(island);
   final review = _buildIslandWidgetReview(
@@ -299,11 +299,7 @@ String _focusLabelForIsland(
         .length;
     final countText =
         todayCount > 0 ? '今日 $todayCount 条' : '${island.storyCount} 条记录';
-    final levelText = !island.isOpened
-        ? '待开启'
-        : island.currentLevel <= 0
-            ? 'Lv.0'
-            : 'Lv.${island.currentLevel}';
+    final levelText = 'Lv.${island.currentLevel < 1 ? 1 : island.currentLevel}';
     return '${island.name} · $countText · $levelText';
   }
 

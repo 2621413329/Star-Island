@@ -129,6 +129,14 @@ def test_story_island_growth_targets_by_size():
     assert ProfileService._story_island_growth_target("large") == 2700
 
 
+def test_side_island_starts_at_level_one():
+    assert ProfileService._side_island_level("large", 0) == 1
+    assert ProfileService._side_island_level("small", 0) == 1
+    assert ProfileService._side_island_level("large", 29) == 1
+    assert ProfileService._story_island_current_level("large", 0) == 0
+    assert ProfileService._side_island_level("small", 120) == 2
+
+
 def test_story_island_level_caps_by_size():
     assert ProfileService._story_island_current_level("small", 299) == 3
     assert ProfileService._story_island_current_level("small", 300) == 4
