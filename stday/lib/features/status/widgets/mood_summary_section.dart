@@ -33,6 +33,7 @@ class MoodSummarySection extends StatelessWidget {
     this.onGenerate,
     this.onRetry,
     this.onRewrite,
+    this.onRegenerate,
   });
 
   final MoodPalette palette;
@@ -50,6 +51,7 @@ class MoodSummarySection extends StatelessWidget {
   final VoidCallback? onGenerate;
   final VoidCallback? onRetry;
   final VoidCallback? onRewrite;
+  final VoidCallback? onRegenerate;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +90,8 @@ class MoodSummarySection extends StatelessWidget {
       content = _ErrorCard(palette: palette, onRetry: onRetry);
     } else if (showSaved || showLiveLetter) {
       final saved = savedLetter;
+      final shortPeriod = period == MoodStatusPeriod.today ||
+          period == MoodStatusPeriod.week;
       content = _LetterCard(
         palette: palette,
         title: unlock.cardTitle,
@@ -98,6 +102,7 @@ class MoodSummarySection extends StatelessWidget {
         canRewrite: !failed && canRewrite,
         onRetry: onRetry,
         onRewrite: onRewrite,
+        onRegenerate: !failed && shortPeriod ? onRegenerate : null,
       );
     } else if (requested && live != null && liveEmpty) {
       content = _QuietCard(
@@ -296,6 +301,7 @@ class _LetterCard extends StatelessWidget {
     this.failureNote,
     this.onRetry,
     this.onRewrite,
+    this.onRegenerate,
   });
 
   final MoodPalette palette;
@@ -307,6 +313,7 @@ class _LetterCard extends StatelessWidget {
   final String? failureNote;
   final VoidCallback? onRetry;
   final VoidCallback? onRewrite;
+  final VoidCallback? onRegenerate;
 
   @override
   Widget build(BuildContext context) {
@@ -377,6 +384,23 @@ class _LetterCard extends StatelessWidget {
               label: '日记又多了，可以重写',
               onPressed: onRewrite!,
             ),
+          if (onRegenerate != null) ...[
+            const SizedBox(height: 10),
+            FilledButton(
+              onPressed: onRegenerate,
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.accent,
+                foregroundColor: Colors.white,
+                visualDensity: VisualDensity.compact,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+              ),
+              child: const Text('重新进行心情总结'),
+            ),
+          ],
         ],
       ),
     );

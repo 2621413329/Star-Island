@@ -38,6 +38,7 @@ struct IslandWidgetPayload: Codable {
     let reviewBody: String?
     let focusLabel: String?
     let todayMomentCount: Int?
+    let companionThumbPath: String?
 
     var canGoPrev: Bool { (islandTotal ?? 1) > 1 }
     var canGoNext: Bool { (islandTotal ?? 1) > 1 }
@@ -66,6 +67,37 @@ struct IslandWidgetPayload: Codable {
         !(isGrowthMain ?? false) && (buildingPreviewLevel ?? 0) > 0
     }
 
+    /// 切岛目录不含立绘路径，沿用 App Group 里最近一次写入的角色图。
+    func withCompanionFallback() -> IslandWidgetPayload {
+        if let companionThumbPath, !companionThumbPath.isEmpty { return self }
+        guard
+            let defaults = UserDefaults(suiteName: IslandWidgetConstants.appGroupId),
+            let raw = defaults.string(forKey: "island_widget_companion_thumb"),
+            !raw.isEmpty
+        else { return self }
+        return IslandWidgetPayload(
+            currentIslandId: currentIslandId,
+            islandName: islandName,
+            islandStatus: islandStatus,
+            todayDate: todayDate,
+            completed: completed,
+            total: total,
+            todayTasks: todayTasks,
+            islandIndex: islandIndex,
+            islandTotal: islandTotal,
+            isGrowthMain: isGrowthMain,
+            displayLevel: displayLevel,
+            categoryId: categoryId,
+            buildingPreviewLevel: buildingPreviewLevel,
+            buildingThumbPath: buildingThumbPath,
+            reviewTitle: reviewTitle,
+            reviewBody: reviewBody,
+            focusLabel: focusLabel,
+            todayMomentCount: todayMomentCount,
+            companionThumbPath: raw
+        )
+    }
+
     /// App 未打开时跨日：清空昨日任务/回顾，强制显示今日空态。
     func forCurrentCalendarDay(_ now: Date = Date()) -> IslandWidgetPayload {
         let today = IslandWidgetPayload.todayDateIso(now)
@@ -90,7 +122,8 @@ struct IslandWidgetPayload: Codable {
             reviewTitle: emptyTitle,
             reviewBody: "写下今天的一件小事，小岛会把它放进合适的成长方向，并生成你的日常回顾。",
             focusLabel: focusLabel,
-            todayMomentCount: 0
+            todayMomentCount: 0,
+            companionThumbPath: companionThumbPath
         )
     }
 
@@ -121,7 +154,8 @@ struct IslandWidgetPayload: Codable {
         reviewTitle: "屿之迹今日回顾",
         reviewBody: "写下今天的一件小事，小岛会把它整理成你的成长轨迹。",
         focusLabel: "主岛总览 · 所有日常都会汇入这里",
-        todayMomentCount: 0
+        todayMomentCount: 0,
+        companionThumbPath: nil
     )
 }
 
@@ -142,7 +176,7 @@ enum IslandWidgetDataStore {
         else {
             return .placeholder
         }
-        return payload.forCurrentCalendarDay()
+        return payload.forCurrentCalendarDay().withCompanionFallback()
     }
 
     static func loadCatalog() -> [IslandWidgetPayload] {
@@ -170,7 +204,7 @@ enum IslandWidgetDataStore {
         } ?? 0
         let delta = direction == "prev" ? -1 : 1
         let nextIndex = (currentIndex + delta + catalog.count) % catalog.count
-        let next = catalog[nextIndex].forCurrentCalendarDay()
+        let next = catalog[nextIndex].forCurrentCalendarDay().withCompanionFallback()
 
         guard
             let defaults = UserDefaults(suiteName: IslandWidgetConstants.appGroupId),

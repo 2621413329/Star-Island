@@ -115,7 +115,6 @@ struct WidgetIslandBuildingThumb: View {
                     .scaledToFit()
             }
         }
-        .frame(width: 22, height: 22)
     }
 }
 

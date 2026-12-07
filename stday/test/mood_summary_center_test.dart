@@ -14,6 +14,71 @@ import 'package:stday/features/status/widgets/mood_summary_section.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  for (final period in [MoodStatusPeriod.today, MoodStatusPeriod.week]) {
+    testWidgets('${period.label}心情总结下方可以重新总结', (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MoodSummarySection(
+                palette: defaultPalette,
+                period: period,
+                companion: const UserCompanion(),
+                unlock: _unlock(period),
+                summaryAsync: AsyncValue.data(
+                  MoodPeriodSummaryModel(
+                    period: period.apiValue,
+                    summary: '今天的事被轻轻收好了。',
+                    aiGenerated: true,
+                    totalMoments: 2,
+                    moodCounts: const {},
+                  ),
+                ),
+                requested: true,
+                onRegenerate: () => taps++,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('重新进行心情总结'), findsOneWidget);
+      await tester.tap(find.text('重新进行心情总结'));
+      expect(taps, 1);
+    });
+  }
+
+  testWidgets('本月心情总结不出现重新总结按钮', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: MoodSummarySection(
+              palette: defaultPalette,
+              period: MoodStatusPeriod.month,
+              companion: const UserCompanion(),
+              unlock: _unlock(MoodStatusPeriod.month),
+              summaryAsync: AsyncValue.data(
+                MoodPeriodSummaryModel(
+                  period: MoodStatusPeriod.month.apiValue,
+                  summary: '这个月的信已经写好。',
+                  aiGenerated: true,
+                  totalMoments: 8,
+                  moodCounts: const {},
+                ),
+              ),
+              requested: true,
+              onRegenerate: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('重新进行心情总结'), findsNothing);
+  });
+
   for (final period in [
     MoodStatusPeriod.week,
     MoodStatusPeriod.month,

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 
 import 'island_widget_models.dart';
+import '../core/constants/companion_base_asset.dart';
 import '../data/models/story_island_models.dart';
 import '../world/preview/story_island_building_icon.dart';
 
@@ -15,6 +16,7 @@ class IslandWidgetService {
   static const payloadKey = 'island_widget_payload';
   static const catalogKey = 'island_widget_catalog';
   static const buildingThumbKey = 'island_widget_building_thumb';
+  static const companionThumbKey = 'island_widget_companion_thumb';
   static const iosWidgetKind = 'IslandQuickTaskWidget';
   static const androidWidgetName = 'IslandWidgetProvider';
   static const urlScheme = 'stday';
@@ -88,7 +90,8 @@ class IslandWidgetService {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         await HomeWidget.setAppGroupId(appGroupId);
       }
-      final enriched = await _attachBuildingThumb(payload);
+      final withBuilding = await _attachBuildingThumb(payload);
+      final enriched = await _attachCompanion(withBuilding);
       await HomeWidget.saveWidgetData<String>(
         payloadKey,
         jsonEncode(enriched.toJson()),
@@ -130,6 +133,37 @@ class IslandWidgetService {
     }
   }
 
+  /// 已记录用开心立绘，未记录用平静立绘。小组件只吃一张静态图。
+  static Future<IslandWidgetPayload> _attachCompanion(
+    IslandWidgetPayload payload,
+  ) async {
+    final mood = payload.todayMomentCount > 0 ? 'kai_xin' : 'ping_jing';
+    final candidates = companionBaseAssetCandidates(
+      gender: payload.companionGender,
+      assetId: mood,
+      includePlaceholder: true,
+    );
+    for (final assetPath in candidates) {
+      try {
+        final data = await rootBundle.load(assetPath);
+        final path = await HomeWidget.saveFile(
+          companionThumbKey,
+          data.buffer.asUint8List(),
+          extension: 'png',
+          appGroupId:
+              defaultTargetPlatform == TargetPlatform.iOS ? appGroupId : null,
+        );
+        await HomeWidget.saveWidgetData<String>(companionThumbKey, path ?? '');
+        return payload.copyWith(companionThumbPath: path);
+      } catch (_) {
+        continue;
+      }
+    }
+    debugPrint('IslandWidget companion thumb missing for $mood');
+    await _clearWidgetKey(companionThumbKey);
+    return payload.copyWith(resetCompanionThumbPath: true);
+  }
+
   static Future<void> clear() async {
     if (!_supported) return;
     try {
@@ -137,6 +171,7 @@ class IslandWidgetService {
         await HomeWidget.setAppGroupId(appGroupId);
       }
       await _clearWidgetKey(buildingThumbKey);
+      await _clearWidgetKey(companionThumbKey);
       await _clearWidgetKey(catalogKey);
       await _clearWidgetKey(payloadKey);
       await HomeWidget.updateWidget(

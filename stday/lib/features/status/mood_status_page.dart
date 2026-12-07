@@ -54,6 +54,12 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
     ref.read(moodStatusEmotionFilterProvider.notifier).state = id;
   }
 
+  void _requestSummaryAgain(WidgetRef ref, MoodSummaryKey key) {
+    final generation = ref.read(moodSummaryGenerationProvider(key));
+    ref.read(moodSummaryGenerationProvider(key).notifier).state = generation + 1;
+    ref.read(moodSummaryRequestedProvider(key).notifier).state = true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = ref.watch(moodPaletteProvider);
@@ -367,23 +373,8 @@ class _MoodStatusPageState extends ConsumerState<MoodStatusPage> {
                                 )
                                 .state = true;
                           },
-                          onRewrite: () {
-                            final generation = ref.read(
-                              moodSummaryGenerationProvider(letterKey),
-                            );
-                            ref
-                                .read(
-                                  moodSummaryGenerationProvider(letterKey)
-                                      .notifier,
-                                )
-                                .state = generation + 1;
-                            ref
-                                .read(
-                                  moodSummaryRequestedProvider(letterKey)
-                                      .notifier,
-                                )
-                                .state = true;
-                          },
+                          onRewrite: () => _requestSummaryAgain(ref, letterKey),
+                          onRegenerate: () => _requestSummaryAgain(ref, letterKey),
                         ),
                         const SizedBox(height: 16),
                         MoodStatusSectionTabBar(

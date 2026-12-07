@@ -49,47 +49,65 @@ struct IslandQuickTaskWidgetEntryView: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            headerRow
-
-            reviewCard
-
-            bottomRow
+        HStack(alignment: .center, spacing: 8) {
+            scene
+            VStack(alignment: .leading, spacing: 6) {
+                headerRow
+                Text(payload.recordedLabel)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color(red: 0.23, green: 0.50, blue: 0.64))
+                Text(payload.safeReviewTitle)
+                    .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(red: 0.10, green: 0.28, blue: 0.45))
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                bottomRow
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
+    /// 左侧：角色站在小岛上。已记录是开心，未记录是平静。
+    private var scene: some View {
+        ZStack(alignment: .bottom) {
+            Ellipse()
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.55, green: 0.82, blue: 0.48),
+                            Color(red: 0.28, green: 0.62, blue: 0.46)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: 108, height: 28)
+                .shadow(color: Color(red: 0.15, green: 0.40, blue: 0.28).opacity(0.18), radius: 4, y: 3)
+
+            if payload.showBuildingThumb, let path = payload.buildingThumbPath {
+                WidgetIslandBuildingThumb(path: path)
+                    .frame(width: 46, height: 46)
+                    .offset(x: 28, y: -18)
+            }
+
+            WidgetIslandBuildingThumb(path: payload.companionThumbPath)
+                .frame(width: 78, height: 108)
+                .offset(x: payload.showBuildingThumb ? -16 : 0, y: -10)
+        }
+        .frame(width: 132, height: 132)
     }
 
     private var headerRow: some View {
-        HStack(alignment: .center, spacing: 8) {
-            if payload.canGoPrev {
-                islandSwitchButton(title: "‹", direction: "prev")
+        Link(destination: IslandWidgetDataStore.islandURL(islandId: payload.currentIslandId)) {
+            HStack(spacing: 4) {
+                Text(payload.isMainIsland ? "主岛" : payload.islandName)
+                    .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(red: 0.10, green: 0.28, blue: 0.45))
+                    .lineLimit(1)
+                WidgetIslandLevelBadge(label: payload.levelLabel)
             }
-
-            Link(destination: IslandWidgetDataStore.islandURL(islandId: payload.currentIslandId)) {
-                HStack(spacing: 4) {
-                    Text(payload.isMainIsland ? "主岛回顾" : payload.islandName)
-                        .font(.system(size: 12, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Color(red: 0.10, green: 0.28, blue: 0.45))
-                        .lineLimit(1)
-                    WidgetIslandLevelBadge(label: payload.levelLabel)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            Text(payload.recordedLabel)
-                .font(.system(size: 10, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(red: 0.23, green: 0.50, blue: 0.64))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(Color.white.opacity(0.62))
-                )
-
-            if payload.canGoNext {
-                islandSwitchButton(title: "›", direction: "next")
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -120,77 +138,16 @@ struct IslandQuickTaskWidgetEntryView: View {
             .contentShape(Rectangle())
     }
 
-    private var reviewCard: some View {
-        Link(destination: IslandWidgetDataStore.islandURL(islandId: payload.currentIslandId)) {
-            HStack(alignment: .center, spacing: 10) {
-                if payload.showBuildingThumb {
-                    WidgetIslandBuildingThumb(path: payload.buildingThumbPath)
-                        .frame(width: 36, height: 36)
-                        .padding(6)
-                        .background(
-                            Circle()
-                                .fill(Color.white.opacity(0.54))
-                        )
-                } else {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.72, green: 0.88, blue: 0.78),
-                                        Color(red: 0.39, green: 0.72, blue: 0.74)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        Image(systemName: "leaf.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.92))
-                    }
-                    .frame(width: 46, height: 46)
-                    .shadow(color: Color(red: 0.18, green: 0.45, blue: 0.42).opacity(0.16), radius: 8, y: 4)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(payload.safeReviewTitle)
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundStyle(Color(red: 0.10, green: 0.28, blue: 0.45))
-                        .lineLimit(1)
-
-                    Text(payload.safeReviewBody)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(red: 0.28, green: 0.42, blue: 0.52))
-                        .lineLimit(3)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.white.opacity(0.66))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Color.white.opacity(0.72), lineWidth: 1)
-            )
-            .shadow(color: Color(red: 0.19, green: 0.45, blue: 0.60).opacity(0.10), radius: 12, y: 6)
-        }
-    }
-
     private var bottomRow: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 5) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 10, weight: .bold))
-                Text(payload.safeFocusLabel)
-                    .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(1)
+        HStack(spacing: 6) {
+            if payload.canGoPrev {
+                islandSwitchButton(title: "‹", direction: "prev")
             }
-            .foregroundStyle(Color(red: 0.30, green: 0.49, blue: 0.60))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if payload.canGoNext {
+                islandSwitchButton(title: "›", direction: "next")
+            }
+
+            Spacer(minLength: 0)
 
             Link(destination: IslandWidgetDataStore.quickRecordURL(islandId: payload.currentIslandId)) {
                 HStack(spacing: 4) {
@@ -268,7 +225,7 @@ struct IslandQuickTaskWidget: Widget {
                 }
         }
         .configurationDisplayName("屿之迹日常回顾")
-        .description("展示今日日常回顾、当前关注岛屿，并提供快速记录入口。")
+        .description("用角色和小岛展示今天有没有记录，并提供快速记录入口。")
         .supportedFamilies([.systemMedium])
     }
 }

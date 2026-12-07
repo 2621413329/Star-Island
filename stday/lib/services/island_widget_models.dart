@@ -25,6 +25,8 @@ class IslandWidgetPayload {
     this.reviewBody = '',
     this.focusLabel = '',
     this.todayMomentCount = 0,
+    this.companionGender = 'male',
+    this.companionThumbPath,
   });
 
   final String currentIslandId;
@@ -46,6 +48,8 @@ class IslandWidgetPayload {
   final String reviewBody;
   final String focusLabel;
   final int todayMomentCount;
+  final String companionGender;
+  final String? companionThumbPath;
 
   bool get canGoPrev => islandTotal > 1;
   bool get canGoNext => islandTotal > 1;
@@ -73,6 +77,8 @@ class IslandWidgetPayload {
         'reviewBody': reviewBody,
         'focusLabel': focusLabel,
         'todayMomentCount': todayMomentCount,
+        'companionGender': companionGender,
+        if (companionThumbPath != null) 'companionThumbPath': companionThumbPath,
       };
 
   factory IslandWidgetPayload.fromJson(Map<String, dynamic> json) {
@@ -102,12 +108,17 @@ class IslandWidgetPayload {
       reviewBody: json['reviewBody'] as String? ?? '',
       focusLabel: json['focusLabel'] as String? ?? '',
       todayMomentCount: json['todayMomentCount'] as int? ?? 0,
+      companionGender: json['companionGender'] as String? ?? 'male',
+      companionThumbPath: json['companionThumbPath'] as String?,
     );
   }
 
   IslandWidgetPayload copyWith({
     String? buildingThumbPath,
     bool resetBuildingThumbPath = false,
+    String? companionThumbPath,
+    bool resetCompanionThumbPath = false,
+    String? companionGender,
   }) {
     return IslandWidgetPayload(
       currentIslandId: currentIslandId,
@@ -131,6 +142,10 @@ class IslandWidgetPayload {
       reviewBody: reviewBody,
       focusLabel: focusLabel,
       todayMomentCount: todayMomentCount,
+      companionGender: companionGender ?? this.companionGender,
+      companionThumbPath: resetCompanionThumbPath
+          ? null
+          : companionThumbPath ?? this.companionThumbPath,
     );
   }
 }
@@ -187,6 +202,7 @@ IslandWidgetPayload buildIslandWidgetPayload({
   List<DailyMomentModel> todayMoments = const [],
   List<DailyMomentModel> recentMoments = const [],
   List<StoryIslandCategoryModel> groups = const [],
+  String? companionGender,
 }) {
   final isMain = island.isGrowthMainIsland;
   final displayLevel = isMain
@@ -220,6 +236,7 @@ IslandWidgetPayload buildIslandWidgetPayload({
     reviewBody: review.body,
     focusLabel: review.focusLabel,
     todayMomentCount: review.todayCount,
+    companionGender: companionGender ?? 'male',
   );
 }
 

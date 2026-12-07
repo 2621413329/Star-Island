@@ -60,6 +60,7 @@ Future<void> syncIslandWidget(
     todayMoments: todayMoments,
     recentMoments: recentMoments,
     groups: groups,
+    companionGender: read(profileProvider).valueOrNull?.gender,
   );
   await IslandWidgetService.saveCatalogFromIslands(
     ordered: ordered,
@@ -91,6 +92,9 @@ final islandWidgetSyncProvider = Provider<void>((ref) {
     unawaited(syncIslandWidgetFromRef(ref));
   });
   ref.listen(recentStoryMomentsProvider, (_, __) {
+    unawaited(syncIslandWidgetFromRef(ref));
+  });
+  ref.listen(profileProvider, (_, __) {
     unawaited(syncIslandWidgetFromRef(ref));
   });
   unawaited(syncIslandWidgetFromRef(ref));
