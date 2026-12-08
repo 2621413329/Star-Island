@@ -18,7 +18,6 @@ class CompanionImageAsset {
 
 class CompanionAssetResolver {
   final Map<String, CompanionImageAsset> _cache = {};
-  final Map<String, List<ui.Image>> _motionFrames = {};
 
   Future<void> preload(
     FlameGame game, {
@@ -27,7 +26,6 @@ class CompanionAssetResolver {
   }) async {
     for (final expression in expressions) {
       await resolveBase(game, gender: gender, expression: expression);
-      await resolveMotion(game, gender: gender, expression: expression);
     }
   }
 
@@ -62,36 +60,6 @@ class CompanionAssetResolver {
   }) {
     return _cache[_cacheKey(gender: gender, expression: expression)] ??
         const CompanionImageAsset();
-  }
-
-  List<ui.Image> cachedMotion({
-    required String? gender,
-    required String expression,
-  }) {
-    return _motionFrames[_cacheKey(gender: gender, expression: expression)] ??
-        const [];
-  }
-
-  Future<void> resolveMotion(
-    FlameGame game, {
-    required String? gender,
-    required String expression,
-  }) async {
-    final cacheKey = _cacheKey(gender: gender, expression: expression);
-    if (_motionFrames.containsKey(cacheKey)) return;
-
-    final frames = <ui.Image>[];
-    for (var i = 0; i < companionMotionFrameLimit; i++) {
-      final path = companionMotionAssetPath(
-        gender: gender,
-        moodId: expression,
-        frame: i,
-      );
-      final asset = await _tryLoad(game, _toFlameImagePath(path));
-      if (!asset.hasImage || asset.image == null) break;
-      frames.add(asset.image!);
-    }
-    _motionFrames[cacheKey] = frames;
   }
 
   Future<CompanionImageAsset> _tryLoad(FlameGame game, String path) async {

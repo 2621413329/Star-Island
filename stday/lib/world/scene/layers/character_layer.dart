@@ -395,21 +395,7 @@ class _CharacterSprite {
       final image = baseAsset.image;
       final source = baseAsset.region;
       if (image != null && source != null) {
-        final motionFrames = assetResolver.cachedMotion(
-          gender: companionGender,
-          expression: expression,
-        );
-        final frameImage = motionFrames.length >= 2
-            ? motionFrames[MoodCompanionMotion.frameIndex(
-                expression,
-                _time + _seed,
-                motionFrames.length,
-              )]
-            : null;
-        final drawn = frameImage ?? image;
-        final aspect = frameImage != null
-            ? frameImage.width / frameImage.height
-            : source.width / source.height;
+        final aspect = source.width / source.height;
         final drawHeight = charHeight;
         final drawWidth = drawHeight * aspect;
         final dest = Rect.fromCenter(
@@ -426,18 +412,14 @@ class _CharacterSprite {
         canvas.scale(
             performance.scale * motion.scale, performance.scale * motion.scale);
         canvas.translate(-dest.center.dx, -dest.center.dy);
-        if (frameImage != null) {
-          MoodCompanionMotion.paintFrame(canvas, image: drawn, dest: dest);
-        } else {
-          MoodCompanionMotion.paint(
-            canvas,
-            image: image,
-            source: source,
-            dest: dest,
-            moodId: expression,
-            time: _time + _seed,
-          );
-        }
+        MoodCompanionMotion.paint(
+          canvas,
+          image: image,
+          source: source,
+          dest: dest,
+          moodId: expression,
+          time: _time + _seed,
+        );
         canvas.restore();
       }
       if (renderState.showHint) {
