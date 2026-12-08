@@ -90,6 +90,7 @@ class _CompanionBaseImageState extends State<_CompanionBaseImage>
   late final DateTime _started;
   String? _resolvedPath;
   ui.Image? _frame;
+  List<ui.Image> _motionFrames = const [];
   var _fallbackIndex = 0;
 
   @override
@@ -128,6 +129,10 @@ class _CompanionBaseImageState extends State<_CompanionBaseImage>
       _resolvedPath = null;
       _frame?.dispose();
       _frame = null;
+      for (final frame in _motionFrames) {
+        frame.dispose();
+      }
+      _motionFrames = const [];
       _resolvePath();
     }
   }
@@ -137,6 +142,9 @@ class _CompanionBaseImageState extends State<_CompanionBaseImage>
     _pulse.dispose();
     _motion.dispose();
     _frame?.dispose();
+    for (final frame in _motionFrames) {
+      frame.dispose();
+    }
     super.dispose();
   }
 
@@ -151,6 +159,43 @@ class _CompanionBaseImageState extends State<_CompanionBaseImage>
     setState(() => _resolvedPath = resolved);
     if (resolved != null) {
       await _loadFrame(resolved);
+      await _loadMotionFrames();
+    }
+  }
+
+  Future<void> _loadMotionFrames() async {
+    final loaded = <ui.Image>[];
+    for (var i = 0; i < companionMotionFrameLimit; i++) {
+      final path = companionMotionAssetPath(
+        gender: widget.gender,
+        moodId: widget.assetId,
+        frame: i,
+      );
+      try {
+        final data = await rootBundle.load(path);
+        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+        final frame = await codec.getNextFrame();
+        codec.dispose();
+        loaded.add(frame.image);
+      } catch (_) {
+        break;
+      }
+    }
+    if (!mounted) {
+      for (final frame in loaded) {
+        frame.dispose();
+      }
+      return;
+    }
+    final previous = _motionFrames;
+    setState(() => _motionFrames = loaded.length >= 2 ? loaded : const []);
+    if (loaded.length < 2) {
+      for (final frame in loaded) {
+        frame.dispose();
+      }
+    }
+    for (final frame in previous) {
+      frame.dispose();
     }
   }
 
@@ -221,10 +266,12 @@ class _CompanionBaseImageState extends State<_CompanionBaseImage>
         builder: (context, _) {
           final time =
               DateTime.now().difference(_started).inMilliseconds / 1000.0;
+          final motionFrames = _motionFrames;
           return CustomPaint(
             size: widget.canvasSize,
             painter: _MoodCompanionPainter(
               image: frame,
+              motionFrames: motionFrames,
               moodId: widget.assetId,
               time: time,
             ),
@@ -279,16 +326,32 @@ class _CompanionBaseImageState extends State<_CompanionBaseImage>
 class _MoodCompanionPainter extends CustomPainter {
   _MoodCompanionPainter({
     required this.image,
+    required this.motionFrames,
     required this.moodId,
     required this.time,
   });
 
   final ui.Image image;
+  final List<ui.Image> motionFrames;
   final String moodId;
   final double time;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (motionFrames.length >= 2) {
+      final index = MoodCompanionMotion.frameIndex(
+        moodId,
+        time,
+        motionFrames.length,
+      );
+      final frame = motionFrames[index];
+      final fitted = _contain(
+        Size(frame.width.toDouble(), frame.height.toDouble()),
+        size,
+      );
+      MoodCompanionMotion.paintFrame(canvas, image: frame, dest: fitted);
+      return;
+    }
     final src =
         Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
     final fitted = _contain(src.size, size);
@@ -318,7 +381,8 @@ class _MoodCompanionPainter extends CustomPainter {
   bool shouldRepaint(covariant _MoodCompanionPainter oldDelegate) {
     return oldDelegate.time != time ||
         oldDelegate.moodId != moodId ||
-        oldDelegate.image != image;
+        oldDelegate.image != image ||
+        oldDelegate.motionFrames != motionFrames;
   }
 }
 

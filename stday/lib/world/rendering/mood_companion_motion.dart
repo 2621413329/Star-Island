@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 
 import '../../core/constants/companion_base_asset.dart';
 
-/// 用心情全身图做具体动作。图本身不换帧，只按心情摆动手臂、腿和头。
+/// 用现成的心情全身图做肢体动作。图本身不变，只挪手臂、腿和头。
 class MoodCompanionMotion {
   MoodCompanionMotion._();
 
@@ -19,6 +19,35 @@ class MoodCompanionMotion {
       if (data == null) return;
       _bounds[id] = _opaqueBounds(image, data);
     });
+  }
+
+  static int frameIndex(String moodId, double time, int count) {
+    if (count <= 1) return 0;
+    final fps = companionMotionFps(moodId);
+    final index = (time * fps).floor() % count;
+    return index < 0 ? index + count : index;
+  }
+
+  /// 播放已经画好的心情帧。脚底影子留在画框底边。
+  static void paintFrame(
+    ui.Canvas canvas, {
+    required ui.Image image,
+    required ui.Rect dest,
+  }) {
+    canvas.drawOval(
+      ui.Rect.fromCenter(
+        center: ui.Offset(dest.center.dx, dest.bottom - dest.height * 0.02),
+        width: dest.width * 0.42,
+        height: dest.height * 0.06,
+      ),
+      ui.Paint()..color = const ui.Color(0x332B4B5A),
+    );
+    canvas.drawImageRect(
+      image,
+      ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      dest,
+      ui.Paint()..filterQuality = ui.FilterQuality.medium,
+    );
   }
 
   static void paint(
