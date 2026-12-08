@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../../core/audio/app_audio_controller.dart';
 import '../../../core/voice/voice_url.dart';
+import '../../../providers/app_audio_provider.dart';
 
 /// 微信风格语音播放气泡（支持远程 URL 或本地录音文件）。
-class StoryVoiceBubble extends StatefulWidget {
+class StoryVoiceBubble extends ConsumerStatefulWidget {
   const StoryVoiceBubble({
     super.key,
     required this.durationSec,
@@ -27,10 +30,10 @@ class StoryVoiceBubble extends StatefulWidget {
   final Color accentColor;
 
   @override
-  State<StoryVoiceBubble> createState() => _StoryVoiceBubbleState();
+  ConsumerState<StoryVoiceBubble> createState() => _StoryVoiceBubbleState();
 }
 
-class _StoryVoiceBubbleState extends State<StoryVoiceBubble> {
+class _StoryVoiceBubbleState extends ConsumerState<StoryVoiceBubble> {
   static AudioPlayer? _activePlayer;
 
   late final AudioPlayer _player;
@@ -38,6 +41,9 @@ class _StoryVoiceBubbleState extends State<StoryVoiceBubble> {
   StreamSubscription<PlayerState>? _stateSub;
   Duration _position = Duration.zero;
   bool _ready = false;
+  bool _bgmHeld = false;
+  bool _wasPlaying = false;
+  AppAudioController? _audio;
   String? _loadError;
   String? _loadedSourceKey;
 
@@ -95,8 +101,28 @@ class _StoryVoiceBubbleState extends State<StoryVoiceBubble> {
     _positionSub?.cancel();
     _stateSub?.cancel();
     if (_activePlayer == _player) _activePlayer = null;
+    unawaited(_releaseBgm());
     unawaited(_player.dispose());
     super.dispose();
+  }
+
+  Future<void> _holdBgm() async {
+    if (_bgmHeld) return;
+    _bgmHeld = true;
+    _audio = ref.read(appAudioControllerProvider);
+    try {
+      await _audio!.beginVoiceCapture();
+    } catch (_) {}
+  }
+
+  Future<void> _releaseBgm() async {
+    if (!_bgmHeld) return;
+    _bgmHeld = false;
+    final audio = _audio;
+    _audio = null;
+    try {
+      await audio?.endVoiceCapture();
+    } catch (_) {}
   }
 
   @override
@@ -106,8 +132,14 @@ class _StoryVoiceBubbleState extends State<StoryVoiceBubble> {
       if (mounted) setState(() => _position = value);
     });
     _stateSub ??= _player.playerStateStream.listen((state) {
+      final finished = state.processingState == ProcessingState.completed;
+      final playing = state.playing && !finished;
+      if (_wasPlaying && !playing) {
+        unawaited(_releaseBgm());
+      }
+      _wasPlaying = playing;
       if (mounted) setState(() {});
-      if (state.processingState == ProcessingState.completed) {
+      if (finished) {
         unawaited(_player.pause());
         unawaited(_player.seek(Duration.zero));
         if (_activePlayer == _player) _activePlayer = null;
@@ -120,6 +152,7 @@ class _StoryVoiceBubbleState extends State<StoryVoiceBubble> {
     if (_player.playing) {
       await _player.pause();
       if (_activePlayer == _player) _activePlayer = null;
+      await _releaseBgm();
       return;
     }
     if (_activePlayer != null && _activePlayer != _player) {
@@ -127,8 +160,13 @@ class _StoryVoiceBubbleState extends State<StoryVoiceBubble> {
       await _activePlayer!.seek(Duration.zero);
     }
     _activePlayer = _player;
+    await _holdBgm();
     await _player.seek(Duration.zero);
-    await _player.play();
+    try {
+      await _player.play();
+    } catch (_) {
+      await _releaseBgm();
+    }
   }
 
   @override

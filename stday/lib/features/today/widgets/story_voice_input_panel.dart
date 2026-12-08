@@ -38,10 +38,14 @@ class _StoryVoiceInputPanelState extends ConsumerState<StoryVoiceInputPanel>
   final _recorder = StoryVoiceRecorder();
   bool _pressing = false;
   bool _pointerHeld = false;
+  bool _endRequested = false;
+  bool _ending = false;
   bool _cancelIntent = false;
+  bool _pointerRouteAdded = false;
   bool _bgmHeld = false;
   AppAudioController? _audio;
   double _pressStartDy = 0;
+  int _pressGeneration = 0;
   late AnimationController _pulseCtrl;
 
   @override
@@ -57,10 +61,42 @@ class _StoryVoiceInputPanelState extends ConsumerState<StoryVoiceInputPanel>
 
   @override
   void dispose() {
+    _removePointerRoute();
     _pulseCtrl.dispose();
     unawaited(_releaseBgmHold());
     _recorder.dispose();
     super.dispose();
+  }
+
+  void _ensurePointerRoute() {
+    if (_pointerRouteAdded) return;
+    _pointerRouteAdded = true;
+    WidgetsBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointer);
+  }
+
+  void _removePointerRoute() {
+    if (!_pointerRouteAdded) return;
+    _pointerRouteAdded = false;
+    WidgetsBinding.instance.pointerRouter.removeGlobalRoute(_onGlobalPointer);
+  }
+
+  void _onGlobalPointer(PointerEvent event) {
+    if (event is PointerMoveEvent) {
+      _updateCancelIntent(event.position.dy);
+      return;
+    }
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _removePointerRoute();
+      unawaited(_onPressEnd());
+    }
+  }
+
+  void _updateCancelIntent(double dy) {
+    if (!_pressing) return;
+    final cancel = _pressStartDy - dy > 72;
+    if (cancel == _cancelIntent || !mounted) return;
+    setState(() => _cancelIntent = cancel);
+    if (cancel) HapticFeedback.lightImpact();
   }
 
   void _message(String text) {
@@ -88,24 +124,40 @@ class _StoryVoiceInputPanelState extends ConsumerState<StoryVoiceInputPanel>
 
   Future<void> _onPressStart(PointerDownEvent event) async {
     if (!widget.enabled || kIsWeb) return;
-    if (_pressing) {
+    if (_pressing || _recorder.isRecording) {
       unawaited(_onPressEnd());
       return;
     }
+    _ensurePointerRoute();
+    final generation = ++_pressGeneration;
     final maxDurationMessage = context.l10n.voiceMaxDurationReached;
     final startFailedMessage = context.l10n.voiceStartFailed;
+    _endRequested = false;
     _pointerHeld = true;
+    _pressStartDy = event.position.dy;
     final granted = await _recorder.ensurePermission(onMessage: _message);
-    if (!granted || !mounted || !_pointerHeld) return;
+    if (!mounted || generation != _pressGeneration) return;
+    if (!granted || _endRequested || !_pointerHeld) {
+      _removePointerRoute();
+      _pointerHeld = false;
+      _endRequested = false;
+      return;
+    }
 
     setState(() {
       _pressing = true;
       _cancelIntent = false;
-      _pressStartDy = event.position.dy;
     });
     HapticFeedback.mediumImpact();
     _pulseCtrl.repeat(reverse: true);
     await _holdBgm();
+    if (!mounted || generation != _pressGeneration || _endRequested) {
+      await _resetPress();
+      await _releaseBgmHold();
+      _removePointerRoute();
+      _endRequested = false;
+      return;
+    }
     try {
       await _recorder.start(
         onMaxDurationReached: () {
@@ -119,39 +171,50 @@ class _StoryVoiceInputPanelState extends ConsumerState<StoryVoiceInputPanel>
       _message(startFailedMessage(e.toString()));
       await _resetPress();
       await _releaseBgmHold();
+      _removePointerRoute();
+      return;
+    }
+    if (!mounted || generation != _pressGeneration) {
+      await _recorder.cancel();
+      return;
+    }
+    if (_endRequested || !_pointerHeld) {
+      await _onPressEnd();
     }
   }
 
   Future<void> _onPressMove(PointerMoveEvent event) async {
-    if (!_pressing) return;
-    final delta = _pressStartDy - event.position.dy;
-    final cancel = delta > 72;
-    if (cancel != _cancelIntent && mounted) {
-      setState(() => _cancelIntent = cancel);
-      if (cancel) HapticFeedback.lightImpact();
-    }
+    _updateCancelIntent(event.position.dy);
   }
 
   Future<void> _onPressEnd() async {
+    _endRequested = true;
     _pointerHeld = false;
-    if (!_pressing) return;
+    _removePointerRoute();
+    if (_ending) return;
+    if (!_recorder.isRecording) return;
+    _ending = true;
     final cancelledMessage = context.l10n.voiceCancelled;
     final tooShortMessage = context.l10n.voiceTooShort;
     final shouldCancel = _cancelIntent;
     await _resetPress();
-    if (shouldCancel) {
-      await _recorder.cancel();
+    try {
+      if (shouldCancel) {
+        await _recorder.cancel();
+        _message(cancelledMessage);
+        return;
+      }
+      final result = await _recorder.stop();
+      if (result == null) {
+        _message(tooShortMessage);
+        return;
+      }
+      widget.onRecorded(result);
+    } finally {
+      _ending = false;
+      _endRequested = false;
       await _releaseBgmHold();
-      _message(cancelledMessage);
-      return;
     }
-    final result = await _recorder.stop();
-    await _releaseBgmHold();
-    if (result == null) {
-      _message(tooShortMessage);
-      return;
-    }
-    widget.onRecorded(result);
   }
 
   Future<void> _resetPress() async {
