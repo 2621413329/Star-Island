@@ -48,13 +48,15 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
   final StoryVoiceRecorder _recorder = StoryVoiceRecorder();
   bool _holdingSpeech = false;
   bool _pointerHeld = false;
+  bool _stopRequested = false;
   bool _transcribing = false;
+  bool _pointerRouteAdded = false;
   bool _bgmHeld = false;
   AppAudioController? _audio;
   String _baseText = '';
   int _insertStart = 0;
   int _insertEnd = 0;
-  int _holdGeneration = 0;
+  int _session = 0;
 
   static bool get _speechSupported {
     return !kIsWeb &&
@@ -64,10 +66,34 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
 
   @override
   void dispose() {
+    _removePointerRoute();
     unawaited(_releaseBgmHold());
     unawaited(_recorder.dispose());
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  void _ensurePointerRoute() {
+    if (_pointerRouteAdded) return;
+    _pointerRouteAdded = true;
+    WidgetsBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointer);
+  }
+
+  void _removePointerRoute() {
+    if (!_pointerRouteAdded) return;
+    _pointerRouteAdded = false;
+    WidgetsBinding.instance.pointerRouter.removeGlobalRoute(_onGlobalPointer);
+  }
+
+  void _onGlobalPointer(PointerEvent event) {
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _removePointerRoute();
+      unawaited(_stopListening());
+    }
   }
 
   Future<void> _holdBgm() async {
@@ -106,59 +132,82 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
 
   Future<void> _startListening() async {
     if (!_speechSupported) {
+      _removePointerRoute();
       _showSpeechMessage('当前平台暂不支持语音转文字，请使用键盘输入');
       return;
     }
     if (_holdingSpeech || _transcribing) return;
 
+    final session = ++_session;
+    _stopRequested = false;
     _pointerHeld = true;
-    final generation = ++_holdGeneration;
     _holdingSpeech = true;
     _prepareMicSession();
-    setState(() {});
+    _rebuild();
 
     final granted =
         await _recorder.ensurePermission(onMessage: _showSpeechMessage);
-    if (generation != _holdGeneration || !mounted) return;
-
-    if (!_pointerHeld || !_holdingSpeech) {
-      await _recorder.cancel();
+    if (!mounted || session != _session) return;
+    if (_stopRequested || !granted) {
       _holdingSpeech = false;
-      if (mounted) setState(() {});
-      return;
-    }
-    if (!granted) {
-      _holdingSpeech = false;
-      if (mounted) setState(() {});
+      _pointerHeld = false;
+      _stopRequested = false;
+      _removePointerRoute();
+      _rebuild();
       return;
     }
 
     await _holdBgm();
+    if (!mounted || session != _session || _stopRequested) {
+      _holdingSpeech = false;
+      _pointerHeld = false;
+      _rebuild();
+      unawaited(_releaseBgmHold());
+      if (_stopRequested && session == _session) {
+        _stopRequested = false;
+      }
+      return;
+    }
+
     try {
       await _recorder.start();
-    } catch (e) {
+    } catch (_) {
       _holdingSpeech = false;
-      await _releaseBgmHold();
+      _pointerHeld = false;
+      _removePointerRoute();
+      _rebuild();
+      unawaited(_releaseBgmHold());
       _showSpeechMessage('无法启动录音，请检查麦克风权限后重试');
-      if (mounted) setState(() {});
+      return;
+    }
+
+    if (!mounted || session != _session) {
+      await _recorder.cancel();
+      return;
+    }
+    if (_stopRequested || !_pointerHeld) {
+      await _finishTranscription(session);
     }
   }
 
   Future<void> _stopListening() async {
     _pointerHeld = false;
-    if (!_holdingSpeech && !_transcribing) return;
-    _holdingSpeech = false;
-    _holdGeneration++;
-    await _finishTranscription();
+    _stopRequested = true;
+    _removePointerRoute();
+    if (_transcribing || !_holdingSpeech) return;
+    if (!_recorder.isRecording) return;
+    await _finishTranscription(_session);
   }
 
-  Future<void> _finishTranscription() async {
-    if (_transcribing) return;
+  Future<void> _finishTranscription(int session) async {
+    if (_transcribing || session != _session) return;
+    _holdingSpeech = false;
     _transcribing = true;
-    if (mounted) setState(() {});
+    _rebuild();
 
     try {
       final result = await _recorder.stop();
+      if (!mounted || session != _session) return;
       if (result == null) {
         await _recorder.cancel();
         _showSpeechMessage('说话时间太短');
@@ -175,16 +224,25 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
       } finally {
         await deleteVoiceFile(result.path);
       }
+      if (!mounted || session != _session) return;
       _commitSpokenText(spoken);
     } on ApiException catch (e) {
-      final message = _speechErrorMessage(e);
-      _showSpeechMessage(message);
-    } catch (e) {
-      _showSpeechMessage('语音转文字失败，请重试');
+      if (mounted && session == _session) {
+        _showSpeechMessage(_speechErrorMessage(e));
+      }
+    } catch (_) {
+      if (mounted && session == _session) {
+        _showSpeechMessage('语音转文字失败，请重试');
+      }
     } finally {
-      await _releaseBgmHold();
-      _transcribing = false;
-      if (mounted) setState(() {});
+      if (session == _session) {
+        _transcribing = false;
+        _holdingSpeech = false;
+        _pointerHeld = false;
+        _stopRequested = false;
+      }
+      _rebuild();
+      unawaited(_releaseBgmHold());
     }
   }
 
@@ -308,15 +366,12 @@ class _MomentNoteFieldState extends ConsumerState<MomentNoteField> {
     }
     final active = _holdingSpeech || _transcribing;
     return Tooltip(
-      message: active ? '点一下结束并转成文字' : '点一下开始说话',
+      message: active ? '松手结束并转成文字' : '按住说话，松手转成文字',
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (_) {
-          if (_transcribing) return;
-          if (_holdingSpeech) {
-            unawaited(_stopListening());
-            return;
-          }
+          if (_transcribing || _holdingSpeech) return;
+          _ensurePointerRoute();
           unawaited(_startListening());
         },
         child: SizedBox(

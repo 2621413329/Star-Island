@@ -46,7 +46,7 @@ class SpeechDictationOverlay extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    transcribing ? '请稍候，页面仍可关闭' : '再点一次麦克风结束',
+                    transcribing ? '请稍候' : '松手结束，并转为文字',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.78),
                       fontSize: 12,
