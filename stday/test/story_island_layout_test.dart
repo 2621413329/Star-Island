@@ -57,8 +57,8 @@ void main() {
     final low = StoryIslandLayout.homeBuildingHeightFactor(1);
     final high = StoryIslandLayout.homeBuildingHeightFactor(10);
     expect(high, greaterThan(low));
-    expect(low, inInclusiveRange(0.16, 0.20));
-    expect(high, lessThanOrEqualTo(0.26));
+    expect(low, inInclusiveRange(0.40, 0.46));
+    expect(high, lessThanOrEqualTo(0.62));
     expect(
       StoryIslandLayout.detailBuildingHeightFactor(10),
       lessThanOrEqualTo(0.90),

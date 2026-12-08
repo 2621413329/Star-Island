@@ -49,11 +49,11 @@ class WorldPreviewStoryIslandStatic extends ConsumerWidget {
       PaintedIslandPits.storyBuilding(level),
       viewport,
     );
-    // 素材几乎铺满画布。高度随等级从 0.17 收到 0.24，避免盖住整座岛。
+    // 素材几乎铺满画布。高度随等级约占岛面 0.43 到 0.60。
     final buildingHeight =
         plate.height * StoryIslandLayout.homeBuildingHeightFactor(level);
     final buildingWidth = buildingHeight * 0.92;
-    final cacheW = (buildingWidth * dpr).round().clamp(48, 256);
+    final cacheW = (buildingWidth * dpr).round().clamp(64, 640);
 
     return SizedBox(
       width: width,

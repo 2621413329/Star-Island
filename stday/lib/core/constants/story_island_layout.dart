@@ -45,10 +45,11 @@ abstract final class StoryIslandLayout {
     return PaintedIslandPits.storyBuilding(level);
   }
 
-  /// 首页群岛上这座建筑占岛面高度的比例。1 级 0.17，10 级 0.24。
+  /// 首页群岛上这座建筑占岛面高度的比例。1 级 0.425，10 级 0.60。
+  /// 相对原先 0.17–0.24 放大 2.5 倍。
   static double homeBuildingHeightFactor(int level) {
     final t = (level.clamp(1, 10) - 1) / 9;
-    return 0.17 + 0.07 * t;
+    return (0.17 + 0.07 * t) * 2.5;
   }
 
   /// 详情页建筑占岛面高度的比例。随等级变高。
