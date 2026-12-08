@@ -116,7 +116,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const Key('admin-mail-unread')),
-        matching: find.text('1'),
+        matching: find.text('2'),
       ),
       findsOneWidget,
     );
@@ -155,16 +155,18 @@ void main() {
 
   test('空信箱会补上官方群来信，已读不会被重置', () {
     final fresh = mergeBundledAdminMail(const []);
-    final letter = fresh.single;
-    expect(letter.id, qqGroupMailId);
+    expect(fresh.map((mail) => mail.id), contains(qqGroupMailId));
+    expect(fresh.map((mail) => mail.id), contains(shareRewardMailId));
+    final letter = fresh.firstWhere((mail) => mail.id == qqGroupMailId);
     expect(letter.title, '来官方群坐坐');
     expect(letter.body, contains('757814896'));
     expect(letter.body, isNot(contains('进群备注')));
     expect(letter.read, isFalse);
 
     final kept = mergeBundledAdminMail([letter.copyWith(read: true)]);
-    expect(kept.single.read, isTrue);
-    expect(kept.single.body, letter.body);
+    final keptLetter = kept.firstWhere((mail) => mail.id == qqGroupMailId);
+    expect(keptLetter.read, isTrue);
+    expect(keptLetter.body, letter.body);
   });
 
   testWidgets('来信列表里能打开官方群通知', (tester) async {

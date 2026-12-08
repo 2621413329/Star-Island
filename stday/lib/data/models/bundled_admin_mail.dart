@@ -1,8 +1,33 @@
 import 'admin_mail.dart';
 
 const qqGroupMailId = 'qq-group-757814896';
+const shareRewardMailId = 'share-reward-monthly-202612';
 
 final bundledAdminMails = <AdminMail>[
+  AdminMail(
+    id: shareRewardMailId,
+    title: '转发满 30，领一个月会员',
+    body: '''
+岛上的朋友，你好。
+
+把屿之迹分享出去，攒满 30 个回应，就能换一个月会员，解锁更多内容。
+
+可以发在抖音、小红书或微信。点赞满 30，或者评论满 30，都算数。两个数字不用加在一起。
+
+领会员时，请按这几步来：
+
+先把帖子发出去，等赞或评论达到 30。截一张图，画面里要能看清是哪个平台、发了什么，以及赞或评论的数量。
+
+然后加入官方 QQ 群，把截图私聊发给群主。核对之后，我们为你开通一个月会员。
+
+群号：757814896
+
+屿之迹
+'''
+        .trim(),
+    sentAt: DateTime(2026, 12, 8, 10, 0),
+    read: false,
+  ),
   AdminMail(
     id: qqGroupMailId,
     title: '来官方群坐坐',
