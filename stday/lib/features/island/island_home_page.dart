@@ -642,7 +642,11 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
     });
 
     final pendingSeedAnimation = ref.watch(pendingStorySeedAnimationProvider);
+    final seedTabIndex = pendingSeedAnimation == null
+        ? null
+        : ref.watch(mainShellTabIndexProvider);
     if (pendingSeedAnimation != null &&
+        seedTabIndex == 0 &&
         (storyGroups.isNotEmpty || growthMainIsland != null)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -809,6 +813,9 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
             if (_showSeedAnimation && _seedAnimationRequest != null)
               Positioned.fill(
                 child: StorySeedPlantingOverlay(
+                  key: ValueKey(
+                    'seed-${_seedAnimationRequest!.momentId}-${_seedAnimationRequest!.toIslandId}',
+                  ),
                   islandName: _seedAnimationRequest!.toIslandName ??
                       _activeStoryIsland?.name ??
                       '这座岛屿',

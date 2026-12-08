@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_fonts.dart';
 import '../../../core/theme/mood_theme.dart';
 
-/// 故事确认归属后，在目标岛上播一段种入：种子落下、落地生光、新芽长出。
+/// 故事确认归属后，在目标岛上播一段种入：种子落下、落地生光、落点闪光。
 class StorySeedPlantingOverlay extends StatefulWidget {
   const StorySeedPlantingOverlay({
     super.key,
@@ -56,16 +56,8 @@ class _StorySeedPlantingOverlayState extends State<StorySeedPlantingOverlay>
         builder: (context, _) {
           final t = _controller.value;
           final caption = _captionOpacity(t);
-          final grow =
-              Curves.easeOutBack.transform(((t - 0.5) / 0.34).clamp(0.0, 1.0));
-          final fade = ((t - 0.86) / 0.14).clamp(0.0, 1.0);
           return LayoutBuilder(
             builder: (context, constraints) {
-              final width = constraints.maxWidth;
-              final height = constraints.maxHeight;
-              final landing = Offset(width * 0.50, height * 0.54);
-              const sproutWidth = 156.0;
-              const sproutHeight = 148.0;
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -75,27 +67,6 @@ class _StorySeedPlantingOverlayState extends State<StorySeedPlantingOverlay>
                       palette: widget.palette,
                     ),
                   ),
-                  if (grow > 0.02)
-                    Positioned(
-                      left: landing.dx - sproutWidth / 2,
-                      top: landing.dy - sproutHeight,
-                      width: sproutWidth,
-                      height: sproutHeight,
-                      child: Opacity(
-                        opacity: (1 - fade).clamp(0.0, 1.0),
-                        child: Transform.scale(
-                          scale: grow.clamp(0.0, 1.2),
-                          alignment: Alignment.bottomCenter,
-                          filterQuality: FilterQuality.medium,
-                          child: Image.asset(
-                            'assets/images/decor/grass_01.png',
-                            fit: BoxFit.contain,
-                            alignment: Alignment.bottomCenter,
-                            filterQuality: FilterQuality.medium,
-                          ),
-                        ),
-                      ),
-                    ),
                   Positioned(
                     left: 28,
                     right: 28,
@@ -194,6 +165,74 @@ class _SeedPlantingPainter extends CustomPainter {
       _drawRings(canvas, landing, impact, 1 - fade);
       _drawMotes(canvas, landing, impact, 1 - fade);
     }
+    _drawLandingSparkle(canvas, landing, t, 1 - fade);
+  }
+
+  void _drawLandingSparkle(
+    Canvas canvas,
+    Offset landing,
+    double t,
+    double opacity,
+  ) {
+    final grow =
+        Curves.easeOutBack.transform(((t - 0.5) / 0.34).clamp(0.0, 1.0));
+    if (grow <= 0.02 || opacity <= 0) return;
+    final scale = grow.clamp(0.0, 1.15);
+    canvas.drawCircle(
+      landing,
+      34 * scale,
+      Paint()
+        ..color = palette.glow.withValues(alpha: 0.55 * opacity)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
+    );
+    canvas.drawCircle(
+      landing,
+      8 * scale,
+      Paint()..color = Colors.white.withValues(alpha: 0.95 * opacity),
+    );
+    const stars = 8;
+    for (var i = 0; i < stars; i++) {
+      final angle = (i / stars) * math.pi * 2 - math.pi / 2;
+      final radius = (22 + (i.isEven ? 18 : 8)) * scale;
+      final center = landing +
+          Offset(math.cos(angle) * radius, math.sin(angle) * radius * 0.72);
+      _drawStar(
+        canvas,
+        center,
+        (i.isEven ? 11 : 7) * scale,
+        angle,
+        (i.isEven ? Colors.white : palette.accent)
+            .withValues(alpha: 0.92 * opacity),
+      );
+    }
+  }
+
+  void _drawStar(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double rotation,
+    Color color,
+  ) {
+    final path = Path();
+    const points = 4;
+    for (var i = 0; i < points * 2; i++) {
+      final angle = rotation + i * math.pi / points;
+      final r = i.isEven ? radius : radius * 0.38;
+      final point = center + Offset(math.cos(angle) * r, math.sin(angle) * r);
+      if (i == 0) {
+        path.moveTo(point.dx, point.dy);
+      } else {
+        path.lineTo(point.dx, point.dy);
+      }
+    }
+    path.close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2),
+    );
   }
 
   void _drawTrail(Canvas canvas, Offset start, Offset seed, double progress) {

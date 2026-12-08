@@ -4,7 +4,7 @@ import 'package:stday/core/theme/mood_theme.dart';
 import 'package:stday/features/island/widgets/story_seed_planting_overlay.dart';
 
 void main() {
-  testWidgets('planted sprout uses the island grass artwork', (tester) async {
+  testWidgets('planted finale sparkles instead of showing grass', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: SizedBox(
@@ -22,11 +22,9 @@ void main() {
     expect(find.byType(Image), findsNothing);
     await tester.pump(const Duration(milliseconds: 1700));
 
-    final image = tester.widget<Image>(find.byType(Image));
-    expect(
-      (image.image as AssetImage).assetName,
-      'assets/images/decor/grass_01.png',
-    );
+    expect(find.byType(Image), findsNothing);
+    expect(find.textContaining('故事种子已种入'), findsOneWidget);
+    expect(find.byType(CustomPaint), findsWidgets);
     await tester.pump(const Duration(milliseconds: 1200));
   });
 }
