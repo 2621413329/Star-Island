@@ -26,36 +26,54 @@ class AppAudioController {
   String? _loadedBgmAsset;
   int _bgmOpGeneration = 0;
   int _voiceCaptureHolds = 0;
+  DateTime _ignoreInterruptionsUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  Future<void> _bgmQueue = Future<void>.value();
 
-  Future<void> updateSettings(AppAudioSettings settings) async {
+  bool get _ignoringOwnInterruptions =>
+      DateTime.now().isBefore(_ignoreInterruptionsUntil);
+
+  void _markOwnAudioChange() {
+    final until = DateTime.now().add(const Duration(milliseconds: 500));
+    if (until.isAfter(_ignoreInterruptionsUntil)) {
+      _ignoreInterruptionsUntil = until;
+    }
+  }
+
+  Future<void> _runBgmOp(Future<void> Function() op) {
+    final next = _bgmQueue.then((_) => op());
+    _bgmQueue = next.catchError((Object _, StackTrace __) {});
+    return next;
+  }
+
+  Future<void> updateSettings(AppAudioSettings settings) {
     _settings = settings;
-    await _bgmPlayer.setVolume(settings.bgmVolume);
-    await _sfxPlayer.setVolume(settings.sfxVolume);
-    await _syncBgm();
+    return _runBgmOp(() async {
+      await _bgmPlayer.setVolume(settings.bgmVolume);
+      await _sfxPlayer.setVolume(settings.sfxVolume);
+      await _syncBgm();
+    });
   }
 
   Future<void> setBgmContext(
     AppBgmContext? context, {
     required String key,
-  }) async {
-    final generation = ++_bgmOpGeneration;
-    if (_activeBgmContext == context && _activeBgmKey == key) {
-      await _syncBgm(expectedGeneration: generation);
-      return;
+  }) {
+    final sameRoute = _activeBgmContext == context && _activeBgmKey == key;
+    if (sameRoute && (_bgmPlayer.playing || _voiceCaptureHolds > 0)) {
+      return Future<void>.value();
     }
+    final generation = ++_bgmOpGeneration;
     _activeBgmContext = context;
     _activeBgmKey = key;
-    _loadedBgmAsset = null;
-    await _syncBgm(expectedGeneration: generation);
+    return _runBgmOp(() => _syncBgm(expectedGeneration: generation));
   }
 
-  Future<void> handleLifecycle(AppLifecycleState state) async {
+  Future<void> handleLifecycle(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadedBgmAsset = null;
-      await _syncBgm();
-    } else {
-      await _pauseBgm();
+      return _runBgmOp(_syncBgm);
     }
+    return _runBgmOp(_pauseBgm);
   }
 
   Future<void> playSfx(AppSfx effect) async {
@@ -72,19 +90,17 @@ class AppAudioController {
   }
 
   /// 麦克风开录时暂停 BGM；可嵌套，全部结束后再恢复。
-  Future<void> beginVoiceCapture() async {
+  Future<void> beginVoiceCapture() {
     _voiceCaptureHolds += 1;
-    if (_voiceCaptureHolds == 1) {
-      await _pauseBgm();
-    }
+    if (_voiceCaptureHolds != 1) return Future<void>.value();
+    return _runBgmOp(_pauseBgm);
   }
 
-  Future<void> endVoiceCapture() async {
-    if (_voiceCaptureHolds <= 0) return;
+  Future<void> endVoiceCapture() {
+    if (_voiceCaptureHolds <= 0) return Future<void>.value();
     _voiceCaptureHolds -= 1;
-    if (_voiceCaptureHolds == 0) {
-      await _syncBgm();
-    }
+    if (_voiceCaptureHolds > 0) return Future<void>.value();
+    return _runBgmOp(_syncBgm);
   }
 
   bool _isStaleBgmOp(int? expectedGeneration) {
@@ -125,14 +141,20 @@ class AppAudioController {
 
       final asset = await AppAudioAssets.bgmFor(context, DateTime.now());
       if (_isStaleBgmOp(expectedGeneration)) return;
-      if (_loadedBgmAsset != asset ||
-          _bgmPlayer.processingState == ProcessingState.idle) {
-        await _bgmPlayer.stop();
+      final sameAsset = _loadedBgmAsset == asset &&
+          _bgmPlayer.processingState != ProcessingState.idle;
+      if (!sameAsset) {
+        _markOwnAudioChange();
+        if (_bgmPlayer.processingState != ProcessingState.idle) {
+          await _bgmPlayer.stop();
+        }
+        if (_isStaleBgmOp(expectedGeneration)) return;
         await _bgmPlayer.setAsset(asset);
         await _bgmPlayer.setLoopMode(LoopMode.one);
         await _bgmPlayer.seek(Duration.zero);
         _loadedBgmAsset = asset;
       }
+      if (_isStaleBgmOp(expectedGeneration)) return;
       await _bgmPlayer.setVolume(_settings.bgmVolume);
       if (AppAudioAssets.usesDaypart(context)) {
         _scheduleDaypartRefresh();
@@ -141,6 +163,7 @@ class AppAudioController {
       }
       if (_isStaleBgmOp(expectedGeneration)) return;
       if (!_bgmPlayer.playing) {
+        _markOwnAudioChange();
         await _bgmPlayer.play();
       }
     } catch (e, st) {
@@ -153,6 +176,7 @@ class AppAudioController {
 
   Future<void> _pauseBgm({bool deactivateSession = false}) async {
     try {
+      _markOwnAudioChange();
       _daypartRefreshTimer?.cancel();
       await _bgmPlayer.pause();
       if (deactivateSession) {
@@ -178,10 +202,11 @@ class AppAudioController {
       ),
     );
     _interruptionSub = session.interruptionEventStream.listen((event) {
+      if (_ignoringOwnInterruptions) return;
       if (event.begin) {
-        unawaited(_pauseBgm());
+        unawaited(_runBgmOp(_pauseBgm));
       } else {
-        unawaited(_syncBgm());
+        unawaited(_runBgmOp(_syncBgm));
       }
     });
     _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
@@ -190,10 +215,11 @@ class AppAudioController {
     if (!kIsWeb && Platform.isIOS) {
       _secondaryAudioHintSub =
           AVAudioSession().silenceSecondaryAudioHintStream.listen((hint) {
+        if (_ignoringOwnInterruptions) return;
         if (hint == AVAudioSessionSilenceSecondaryAudioHintType.begin) {
-          unawaited(_pauseBgm());
+          unawaited(_runBgmOp(_pauseBgm));
         } else {
-          unawaited(_syncBgm());
+          unawaited(_runBgmOp(_syncBgm));
         }
       });
     }
