@@ -137,6 +137,8 @@ class _MomentDetailPageState extends ConsumerState<MomentDetailPage> {
     ref.read(storyDayViewProvider.notifier).replaceMoment(assigned);
     ref.read(todayMomentsProvider.notifier).replaceMoment(assigned);
     setState(() => _moment = assigned);
+    final islandGrowthDelta =
+        storyIslandGrowthDeltaFromPayload(assigned.visualPayload);
     ref.read(pendingStorySeedAnimationProvider.notifier).state =
         StorySeedAnimationRequest(
       momentId: _moment.id,
@@ -144,6 +146,9 @@ class _MomentDetailPageState extends ConsumerState<MomentDetailPage> {
       fromIslandName: previousName,
       toIslandId: selectedId,
       toIslandName: selectedName.isEmpty ? null : selectedName,
+      growthDelta: islandGrowthDelta != null && islandGrowthDelta > 0
+          ? islandGrowthDelta
+          : null,
       growthCapped: storyIslandGrowthWasCapped(assigned.visualPayload),
     );
     await ref.read(storyIslandGroupsProvider.notifier).refresh();

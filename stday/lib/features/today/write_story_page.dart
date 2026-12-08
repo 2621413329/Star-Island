@@ -766,11 +766,14 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
                 storyIslandId: selectedId,
               );
       final growthCapped = storyIslandGrowthWasCapped(placed.visualPayload);
+      final islandGrowthDelta =
+          storyIslandGrowthDeltaFromPayload(placed.visualPayload);
+      final placedOnMainIsland = growthMainIsland.id == selectedId;
       await _refreshAfterMomentSaved(targetDay: widget.targetDay);
       await ref.read(storyIslandGroupsProvider.notifier).refresh();
       ref.invalidate(growthSummaryProvider);
       ref.read(growthMainIslandProvider.notifier).refresh();
-      if (mounted) {
+      if (placedOnMainIsland && mounted) {
         await showGrowthRewardsAfterAction(
           context,
           ref,
@@ -783,6 +786,9 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
         fromIslandId: previousId,
         toIslandId: selectedId,
         toIslandName: selectedIslandName.isEmpty ? null : selectedIslandName,
+        growthDelta: islandGrowthDelta != null && islandGrowthDelta > 0
+            ? islandGrowthDelta
+            : null,
         growthCapped: growthCapped,
       );
       if (mounted) context.go('/island');
@@ -801,7 +807,6 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
       return;
     }
     try {
-      final growthBefore = ref.read(growthSummaryProvider).valueOrNull;
       final previousId = moment.storyIslandId;
       final placed =
           await ref.read(momentRepositoryProvider).updateMomentStoryIsland(
@@ -809,23 +814,21 @@ class _WriteStoryPageState extends ConsumerState<WriteStoryPage> {
                 storyIslandId: forcedId,
               );
       final growthCapped = storyIslandGrowthWasCapped(placed.visualPayload);
+      final islandGrowthDelta =
+          storyIslandGrowthDeltaFromPayload(placed.visualPayload);
       await _refreshAfterMomentSaved(targetDay: widget.targetDay);
       await ref.read(storyIslandGroupsProvider.notifier).refresh();
       ref.invalidate(growthSummaryProvider);
       ref.read(growthMainIslandProvider.notifier).refresh();
-      if (mounted) {
-        await showGrowthRewardsAfterAction(
-          context,
-          ref,
-          before: growthBefore,
-        );
-      }
       ref.read(pendingStorySeedAnimationProvider.notifier).state =
           StorySeedAnimationRequest(
         momentId: moment.id,
         fromIslandId: previousId,
         toIslandId: forcedId,
         toIslandName: widget.forcedStoryIslandName,
+        growthDelta: islandGrowthDelta != null && islandGrowthDelta > 0
+            ? islandGrowthDelta
+            : null,
         growthCapped: growthCapped,
       );
     } catch (_) {

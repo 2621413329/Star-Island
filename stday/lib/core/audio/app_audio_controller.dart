@@ -90,10 +90,12 @@ class AppAudioController {
   }
 
   /// 麦克风开录时暂停 BGM；可嵌套，全部结束后再恢复。
-  Future<void> beginVoiceCapture() {
+  /// 不等待正在进行的播放，避免开麦被卡住。
+  Future<void> beginVoiceCapture() async {
     _voiceCaptureHolds += 1;
-    if (_voiceCaptureHolds != 1) return Future<void>.value();
-    return _runBgmOp(_pauseBgm);
+    if (_voiceCaptureHolds != 1) return;
+    _bgmOpGeneration += 1;
+    await _pauseBgm();
   }
 
   Future<void> endVoiceCapture() {
@@ -161,7 +163,9 @@ class AppAudioController {
       } else {
         _daypartRefreshTimer?.cancel();
       }
-      if (_isStaleBgmOp(expectedGeneration)) return;
+      if (_isStaleBgmOp(expectedGeneration) || _voiceCaptureHolds > 0) {
+        return;
+      }
       if (!_bgmPlayer.playing) {
         _markOwnAudioChange();
         await _bgmPlayer.play();

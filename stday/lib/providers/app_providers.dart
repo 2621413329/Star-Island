@@ -208,7 +208,7 @@ List<StoryIslandCategoryModel> sortStoryIslandCategories(
 }
 
 class StorySeedAnimationRequest {
-  const StorySeedAnimationRequest({
+  StorySeedAnimationRequest({
     required this.momentId,
     required this.toIslandId,
     this.fromIslandId,
@@ -216,7 +216,8 @@ class StorySeedAnimationRequest {
     this.fromIslandName,
     this.growthDelta,
     this.growthCapped = false,
-  });
+    int? playToken,
+  }) : playToken = playToken ?? DateTime.now().microsecondsSinceEpoch;
 
   final String momentId;
   final String toIslandId;
@@ -224,6 +225,9 @@ class StorySeedAnimationRequest {
   final String? toIslandName;
   final String? fromIslandName;
   final int? growthDelta;
+
+  /// 每次写入都换一个值，保证种入动画重新播放。
+  final int playToken;
 
   /// 这条日常记到辅岛时，当天 50 点成长值已经用完。
   final bool growthCapped;

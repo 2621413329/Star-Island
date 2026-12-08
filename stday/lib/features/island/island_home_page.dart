@@ -56,7 +56,6 @@ import '../../router/widget_deep_link_handler.dart';
 import '../../world/behaviors/companion_hit_test.dart';
 import '../../world/engine/world_state.dart';
 import 'widgets/island_companion_speech_overlay.dart';
-import '../achievement/growth_reward_actions.dart';
 import '../today/add_moment_flow.dart';
 import '../home/home_page.dart';
 import 'story_island_progress.dart';
@@ -384,7 +383,6 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
   Future<void> _addMomentToActiveStoryIsland() async {
     final island = _activeStoryIsland;
     if (island == null) return;
-    final growthBefore = ref.read(growthSummaryProvider).valueOrNull;
     final islandGrowthBefore = island.growthValue;
     final levelBefore = island.currentLevel;
     final saved = await showAddMomentFlow(
@@ -410,7 +408,7 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
         _pendingIslandGrowthDelta =
             islandGrowthDelta > 0 ? islandGrowthDelta : null;
         _seedAnimationRequest = StorySeedAnimationRequest(
-          momentId: '',
+          momentId: 'island-${DateTime.now().microsecondsSinceEpoch}',
           toIslandId: updated.id,
           toIslandName: updated.name,
           growthDelta: islandGrowthDelta > 0 ? islandGrowthDelta : null,
@@ -420,20 +418,13 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
       });
       _refreshStoryIslandSpeechLines(updated);
     }
-    if (mounted) {
-      await showGrowthRewardsAfterAction(
-        context,
-        ref,
-        before: growthBefore,
-      );
-    }
   }
 
   void _onSeedAnimationCompleted() {
     if (!mounted) return;
     final request = _seedAnimationRequest;
     setState(() => _showSeedAnimation = false);
-    final islandGrowth = _pendingIslandGrowthDelta;
+    final islandGrowth = request?.growthDelta ?? _pendingIslandGrowthDelta;
     _pendingIslandGrowthDelta = null;
     if (islandGrowth != null && islandGrowth > 0) {
       _showStoryIslandGrowthFeedback(islandGrowth);
@@ -814,7 +805,7 @@ class _IslandHomePageState extends ConsumerState<IslandHomePage>
               Positioned.fill(
                 child: StorySeedPlantingOverlay(
                   key: ValueKey(
-                    'seed-${_seedAnimationRequest!.momentId}-${_seedAnimationRequest!.toIslandId}',
+                    'seed-${_seedAnimationRequest!.playToken}',
                   ),
                   islandName: _seedAnimationRequest!.toIslandName ??
                       _activeStoryIsland?.name ??
